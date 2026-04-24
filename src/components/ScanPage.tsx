@@ -1,0 +1,86 @@
+// ─────────────────────────────────────────────────
+// ScanPage.tsx — pixel-perfect React Native version
+// ─────────────────────────────────────────────────
+import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Alert } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ArrowLeft, Camera, Upload } from 'lucide-react-native';
+import { BottomNavigation } from './BottomNavigation';
+import * as ImagePicker from 'expo-image-picker';
+
+interface ScanPageProps { onNavigate: (page: string, data?: any) => void; }
+
+export function ScanPage({ onNavigate }: ScanPageProps) {
+  const takePhoto = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') { Alert.alert('Permission needed', 'Camera permission is required'); return; }
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+    if (!result.canceled) onNavigate('add-items', { imageUri: result.assets[0].uri });
+  };
+
+  const pickImage = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+    if (!result.canceled) onNavigate('add-items', { imageUri: result.assets[0].uri });
+  };
+
+  return (
+    <View style={sc.root}>
+      <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
+      <SafeAreaView style={{ flex: 1 }}>
+        <View style={sc.header}>
+          <TouchableOpacity onPress={() => onNavigate('home')} style={sc.backBtn} hitSlop={8}>
+            <ArrowLeft size={24} color="#374151" />
+          </TouchableOpacity>
+          <Text style={sc.headerTitle}>Scan Item</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <View style={sc.body}>
+          <LinearGradient colors={['#fff0f4', '#e8f6fb']} style={sc.preview}>
+            <Camera size={64} color="#f8c0c8" />
+            <Text style={sc.previewTitle}>Capture Your Item</Text>
+            <Text style={sc.previewSub}>Take a photo of your clothing item to add it to your wardrobe</Text>
+          </LinearGradient>
+
+          <TouchableOpacity onPress={takePhoto} activeOpacity={0.85} style={{ marginTop: 24 }}>
+            <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={sc.btn}>
+              <Camera size={22} color="white" />
+              <Text style={sc.btnTxt}>Take Photo</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={pickImage} activeOpacity={0.85} style={{ marginTop: 12 }}>
+            <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={sc.btn}>
+              <Upload size={22} color="white" />
+              <Text style={sc.btnTxt}>Upload from Gallery</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+
+          <View style={sc.tips}>
+            <Text style={sc.tipsTitle}>💡 Tips for Best Results</Text>
+            {['Use good lighting', 'Center the item in frame', 'Use a plain background'].map(t => (
+              <Text key={t} style={sc.tip}>• {t}</Text>
+            ))}
+          </View>
+        </View>
+
+        <BottomNavigation currentPage="scan" onNavigate={onNavigate} />
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const sc = StyleSheet.create({
+  root: { flex: 1 },
+  header: { backgroundColor: 'white', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2 },
+  backBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
+  headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  body: { flex: 1, padding: 24, paddingBottom: 100 },
+  preview: { aspectRatio: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 12, borderWidth: 2, borderColor: 'rgba(248,192,200,0.25)', borderStyle: 'dashed' },
+  previewTitle: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  previewSub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', textAlign: 'center', paddingHorizontal: 28 },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, borderRadius: 100, paddingVertical: 17, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8, elevation: 5 },
+  btnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  tips: { backgroundColor: '#f9fafb', borderRadius: 14, padding: 16, marginTop: 20 },
+  tipsTitle: { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827', marginBottom: 10 },
+  tip: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 5 },
+});
