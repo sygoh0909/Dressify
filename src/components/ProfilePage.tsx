@@ -1,60 +1,71 @@
+// src/components/ProfilePage.tsx
 import { useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Switch, Modal, Pressable, SafeAreaView,
+  Switch, Modal, Pressable, SafeAreaView, Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2 } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
+import { useAuth } from '../context/AuthContext';
 
 interface ProfilePageProps {
   onNavigate: (page: string) => void;
 }
 
-const initialSaved = [
-  { id: 1, name: 'Summer Casual', type: 'saved' as const },
-  { id: 2, name: 'Date Night Look', type: 'saved' as const },
-  { id: 3, name: 'Office Ready', type: 'saved' as const },
-  { id: 4, name: 'Beach Vibes', type: 'saved' as const },
-  { id: 5, name: 'Winter Cozy', type: 'saved' as const },
+const SAVED_OUTFITS = [
+  { id: 1, name: 'Summer Casual' }, { id: 2, name: 'Date Night Look' },
+  { id: 3, name: 'Office Ready' }, { id: 4, name: 'Beach Vibes' },
+  { id: 5, name: 'Winter Cozy' },
 ];
 
-const initialFavs = [
-  { id: 6, name: 'Cool & Casual', type: 'favorite' as const },
-  { id: 7, name: 'Party Ready', type: 'favorite' as const },
-  { id: 8, name: 'Office Chic', type: 'favorite' as const },
-  { id: 9, name: 'Street Style', type: 'favorite' as const },
-  { id: 10, name: 'Date Night', type: 'favorite' as const },
+const FAV_OUTFITS = [
+  { id: 6, name: 'Cool & Casual' }, { id: 7, name: 'Party Ready' },
+  { id: 8, name: 'Office Chic' }, { id: 9, name: 'Street Style' },
+  { id: 10, name: 'Date Night' },
 ];
 
 export function ProfilePage({ onNavigate }: ProfilePageProps) {
-  const [saved, setSaved] = useState(initialSaved);
-  const [favs, setFavs] = useState(initialFavs);
-  const [modal, setModal] = useState<'outfits' | 'favorites' | null>(null);
+  const { user, signOut } = useAuth();
+
+  const [saved, setSaved]     = useState(SAVED_OUTFITS);
+  const [favs, setFavs]       = useState(FAV_OUTFITS);
+  const [modal, setModal]     = useState<'outfits' | 'favorites' | null>(null);
   const [notifOn, setNotifOn] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  // Display name: from Google metadata, or email prefix, or fallback
+  const displayName = user?.user_metadata?.full_name
+    ?? user?.user_metadata?.name
+    ?? user?.email?.split('@')[0]
+    ?? 'My Profile';
+
+  const displayEmail = user?.email ?? '';
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Log Out',
+      'Are you sure you want to log out?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log Out',
+          style: 'destructive',
+          onPress: async () => {
+            setLoggingOut(true);
+            await signOut();
+            // App.tsx watches user state — when it becomes null
+            // it automatically navigates back to the welcome screen
+          },
+        },
+      ]
+    );
+  };
 
   const stats = [
-    { Icon: ShoppingBag, label: 'Items', value: '127', color: '#f8c0c8', type: null },
-    { Icon: Sparkles, label: 'Outfits', value: String(saved.length), color: '#a8d8ea', type: 'outfits' },
-    { Icon: Heart, label: 'Favourites', value: String(favs.length), color: '#f8c0c8', type: 'favorites' },
-  ];
-
-  const settingsGroups = [
-    {
-      title: 'Preferences',
-      items: [{ Icon: Bell, label: 'Notifications', toggle: true }],
-    },
-    {
-      title: 'Account',
-      items: [
-        { Icon: User, label: 'Edit Profile', toggle: false },
-        { Icon: Lock, label: 'Privacy', toggle: false },
-      ],
-    },
-    {
-      title: 'Support',
-      items: [{ Icon: HelpCircle, label: 'Help Centre', toggle: false }],
-    },
+    { Icon: ShoppingBag, label: 'Items',      value: '127',          color: '#f8c0c8', type: null },
+    { Icon: Sparkles,    label: 'Outfits',    value: String(saved.length), color: '#a8d8ea', type: 'outfits' },
+    { Icon: Heart,       label: 'Favourites', value: String(favs.length),  color: '#f8c0c8', type: 'favorites' },
   ];
 
   return (
@@ -62,6 +73,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }}>
 
+        {/* Header */}
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <Text style={s.headerTitle}>Profile</Text>
@@ -77,8 +89,8 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={s.avatar}>
               <Text style={s.avatarEmoji}>👗</Text>
             </LinearGradient>
-            <Text style={s.profileName}>Sy</Text>
-            <Text style={s.profileEmail}>sy@dressify.app</Text>
+            <Text style={s.profileName}>{displayName}</Text>
+            {!!displayEmail && <Text style={s.profileEmail}>{displayEmail}</Text>}
             <TouchableOpacity style={s.editProfileBtn} activeOpacity={0.8}>
               <Text style={s.editProfileTxt}>Edit Profile</Text>
             </TouchableOpacity>
@@ -102,40 +114,67 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             ))}
           </View>
 
-          {/* Settings groups */}
-          {settingsGroups.map(group => (
-            <View key={group.title} style={s.settingsGroup}>
-              <Text style={s.groupTitle}>{group.title}</Text>
-              <View style={s.groupCard}>
-                {group.items.map(({ Icon, label, toggle }, idx) => (
-                  <View key={label} style={[s.settingsRow, idx > 0 && s.settingsBorder]}>
-                    <View style={s.settingsLeft}>
-                      <View style={s.settingsIconWrap}>
-                        <Icon size={18} color="#6b7280" />
-                      </View>
-                      <Text style={s.settingsLabel}>{label}</Text>
-                    </View>
-                    {toggle ? (
-                      <Switch
-                        value={notifOn}
-                        onValueChange={setNotifOn}
-                        trackColor={{ false: '#e5e7eb', true: '#f8c0c8' }}
-                        thumbColor="white"
-                      />
-                    ) : (
-                      <Text style={s.settingsChevron}>›</Text>
-                    )}
-                  </View>
-                ))}
+          {/* Settings */}
+          <View style={s.settingsGroup}>
+            <Text style={s.groupTitle}>Preferences</Text>
+            <View style={s.groupCard}>
+              <View style={s.settingsRow}>
+                <View style={s.settingsLeft}>
+                  <View style={s.settingsIconWrap}><Bell size={18} color="#6b7280" /></View>
+                  <Text style={s.settingsLabel}>Notifications</Text>
+                </View>
+                <Switch
+                  value={notifOn} onValueChange={setNotifOn}
+                  trackColor={{ false: '#e5e7eb', true: '#f8c0c8' }}
+                  thumbColor="white"
+                />
               </View>
             </View>
-          ))}
+          </View>
 
-          {/* Logout */}
-          <TouchableOpacity onPress={() => onNavigate('welcome')} activeOpacity={0.85} style={{ marginTop: 8 }}>
+          <View style={s.settingsGroup}>
+            <Text style={s.groupTitle}>Account</Text>
+            <View style={s.groupCard}>
+              {[
+                { Icon: User, label: 'Edit Profile' },
+                { Icon: Lock, label: 'Privacy' },
+              ].map(({ Icon, label }, i) => (
+                <View key={label} style={[s.settingsRow, i > 0 && s.settingsBorder]}>
+                  <View style={s.settingsLeft}>
+                    <View style={s.settingsIconWrap}><Icon size={18} color="#6b7280" /></View>
+                    <Text style={s.settingsLabel}>{label}</Text>
+                  </View>
+                  <Text style={s.chevron}>›</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          <View style={s.settingsGroup}>
+            <Text style={s.groupTitle}>Support</Text>
+            <View style={s.groupCard}>
+              <View style={s.settingsRow}>
+                <View style={s.settingsLeft}>
+                  <View style={s.settingsIconWrap}><HelpCircle size={18} color="#6b7280" /></View>
+                  <Text style={s.settingsLabel}>Help Centre</Text>
+                </View>
+                <Text style={s.chevron}>›</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Logout button */}
+          <TouchableOpacity
+            onPress={handleLogout}
+            disabled={loggingOut}
+            activeOpacity={0.85}
+            style={{ marginTop: 8 }}
+          >
             <View style={s.logoutBtn}>
               <LogOut size={18} color="#dc2626" />
-              <Text style={s.logoutTxt}>Log Out</Text>
+              <Text style={s.logoutTxt}>
+                {loggingOut ? 'Logging out…' : 'Log Out'}
+              </Text>
             </View>
           </TouchableOpacity>
 
@@ -150,7 +189,9 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             <Pressable style={s.sheet} onPress={() => {}}>
               <View style={s.sheetHandle} />
               <View style={s.sheetHeaderRow}>
-                <Text style={s.sheetTitle}>{modal === 'outfits' ? '✨ Saved Outfits' : '❤️ Favourite Outfits'}</Text>
+                <Text style={s.sheetTitle}>
+                  {modal === 'outfits' ? '✨ Saved Outfits' : '❤️ Favourite Outfits'}
+                </Text>
                 <TouchableOpacity onPress={() => setModal(null)} style={s.sheetClose} hitSlop={8}>
                   <X size={22} color="#374151" />
                 </TouchableOpacity>
@@ -158,8 +199,13 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
               <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 400 }}>
                 {(modal === 'outfits' ? saved : favs).map(o => (
                   <View key={o.id} style={s.outfitRow}>
-                    <LinearGradient colors={o.type === 'saved' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']} style={s.outfitIcon}>
-                      {o.type === 'saved' ? <Sparkles size={16} color="#a8d8ea" /> : <Heart size={16} color="#f8c0c8" fill="#f8c0c8" />}
+                    <LinearGradient
+                      colors={modal === 'outfits' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']}
+                      style={s.outfitIcon}
+                    >
+                      {modal === 'outfits'
+                        ? <Sparkles size={16} color="#a8d8ea" />
+                        : <Heart size={16} color="#f8c0c8" fill="#f8c0c8" />}
                     </LinearGradient>
                     <Text style={s.outfitName}>{o.name}</Text>
                     <TouchableOpacity
@@ -185,40 +231,79 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  header: { backgroundColor: 'white', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2 },
+  header: {
+    backgroundColor: 'white', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 16,
+    borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
+  },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   iconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
   scroll: { paddingHorizontal: 16, paddingTop: 20 },
   avatarSection: { alignItems: 'center', marginBottom: 24, gap: 8 },
-  avatar: { width: 90, height: 90, borderRadius: 45, alignItems: 'center', justifyContent: 'center', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8, marginBottom: 4 },
+  avatar: {
+    width: 90, height: 90, borderRadius: 45,
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35, shadowRadius: 12, elevation: 8, marginBottom: 4,
+  },
   avatarEmoji: { fontSize: 40 },
   profileName: { fontSize: 24, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   profileEmail: { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280' },
-  editProfileBtn: { paddingHorizontal: 20, paddingVertical: 8, borderRadius: 100, borderWidth: 1.5, borderColor: '#f8c0c8', marginTop: 4 },
+  editProfileBtn: {
+    paddingHorizontal: 20, paddingVertical: 8, borderRadius: 100,
+    borderWidth: 1.5, borderColor: '#f8c0c8', marginTop: 4,
+  },
   editProfileTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#f8c0c8' },
   statsRow: { flexDirection: 'row', gap: 12, marginBottom: 24 },
-  statCard: { flex: 1, backgroundColor: 'white', borderRadius: 16, padding: 14, alignItems: 'center', gap: 6, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2 },
+  statCard: {
+    flex: 1, backgroundColor: 'white', borderRadius: 16, padding: 14,
+    alignItems: 'center', gap: 6,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2,
+  },
   statIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   statValue: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   statLabel: { fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280' },
   settingsGroup: { marginBottom: 20 },
-  groupTitle: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#9ca3af', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
-  groupCard: { backgroundColor: 'white', borderRadius: 16, overflow: 'hidden', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2 },
-  settingsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14 },
+  groupTitle: {
+    fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#9ca3af', marginBottom: 8,
+    textTransform: 'uppercase', letterSpacing: 0.8,
+  },
+  groupCard: {
+    backgroundColor: 'white', borderRadius: 16, overflow: 'hidden',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2,
+  },
+  settingsRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 16, paddingVertical: 14,
+  },
   settingsBorder: { borderTopWidth: 1, borderTopColor: '#f3f4f6' },
   settingsLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  settingsIconWrap: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
+  settingsIconWrap: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center',
+  },
   settingsLabel: { fontSize: 15, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
-  settingsChevron: { fontSize: 20, color: '#9ca3af', lineHeight: 24 },
-  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#fef2f2', borderRadius: 14, paddingVertical: 16 },
+  chevron: { fontSize: 22, color: '#9ca3af', lineHeight: 26 },
+  logoutBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 10, backgroundColor: '#fef2f2', borderRadius: 14, paddingVertical: 16,
+  },
   logoutTxt: { fontSize: 15, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#dc2626' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 48 },
+  sheet: {
+    backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32,
+    padding: 24, paddingBottom: 48,
+  },
   sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },
   sheetHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   sheetTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   sheetClose: { padding: 8, borderRadius: 20, backgroundColor: '#f3f4f6' },
-  outfitRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  outfitRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
+  },
   outfitIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   outfitName: { flex: 1, fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
 });
