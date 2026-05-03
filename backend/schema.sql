@@ -1,0 +1,35 @@
+-- Run this in your Supabase SQL editor to create the required tables.
+
+create table if not exists wardrobe_items (
+  id           text primary key,
+  "userId"     text not null,
+  name         text not null,
+  category     text not null,
+  "subCategory" text,
+  image        text not null,
+  colors       text[],
+  seasons      text[],
+  occasions    text[],
+  notes        text,
+  "createdAt"  timestamptz default now()
+);
+
+create index if not exists wardrobe_items_user_idx on wardrobe_items ("userId");
+
+create table if not exists calendar_events (
+  id           text primary key,
+  "userId"     text not null,
+  date         text not null,
+  "outfitName" text not null,
+  "outfitType" text not null,
+  notes        text,
+  "createdAt"  timestamptz default now()
+);
+
+create index if not exists calendar_events_user_idx on calendar_events ("userId");
+
+create table if not exists user_preferences (
+  "userId" text primary key,
+  styles   text[],
+  colors   text[]
+);
