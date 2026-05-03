@@ -2,207 +2,134 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   Animated, PanResponder, Dimensions, SafeAreaView, Modal,
-  Pressable, Image, ActivityIndicator, ScrollView,
+  Pressable, Image, ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft } from 'lucide-react-native';
+import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, Camera, Upload } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { BottomNavigation } from './BottomNavigation';
-import { getBodyPhoto } from '../services/storage';
-import { OUTFIT_OCCASIONS, SEASONS } from '../constants/wardrobe';
+import { getBodyPhoto, saveBodyPhoto } from '../services/storage';
+import { recommendTryOn, addFavourite, uploadCompositeImage } from '../services/api';
+import { OUTFIT_OCCASIONS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
 const { width, height } = Dimensions.get('window');
 const SWIPE_THRESHOLD = width * 0.3;
 const PHOTO_H = height * 0.52;
 
-// ── Same overlay zones as WardrobePage ────────────────────────
-type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear' | 'shoes' | 'bag' | 'acc';
-
-const OVERLAY_ZONES: Record<SlotKey, { top: number; left: number; width: number; height: number }> = {
-  full:      { top: 0.08, left: 0.08, width: 0.84, height: 0.70 },
-  outerwear: { top: 0.07, left: 0.06, width: 0.88, height: 0.52 },
-  top:       { top: 0.10, left: 0.10, width: 0.80, height: 0.40 },
-  bottom:    { top: 0.48, left: 0.10, width: 0.80, height: 0.36 },
-  shoes:     { top: 0.82, left: 0.15, width: 0.70, height: 0.16 },
-  bag:       { top: 0.45, left: 0.62, width: 0.34, height: 0.28 },
-  acc:       { top: 0.04, left: 0.62, width: 0.30, height: 0.18 },
-};
-
-const CAT_TO_SLOT: Record<string, SlotKey> = {
-  Tops: 'top', Bottoms: 'bottom', Dresses: 'full',
-  Outerwear: 'outerwear', Shoes: 'shoes', Bags: 'bag', Accessories: 'acc',
-};
-
-// ── Recommended outfit shape ──────────────────────────────────
 interface RecommendedOutfit {
   id: string;
   name: string;
   occasion: string;
-  pieces: ClothingItem[];  // all items in this outfit
+  itemIds: string[];
+  pieces: { id: string; name: string; image: string }[];
+  compositeUri: string; // data URI
 }
 
-// ── Generate 3 outfit combinations from wardrobe ─────────────
-function generateRecommendations(items: ClothingItem[], occasion: string): RecommendedOutfit[] {
-  const byCategory = (cat: string) => items.filter(i => i.category === cat);
-  const pick = <T,>(arr: T[]): T | undefined => arr[Math.floor(Math.random() * arr.length)];
-
-  const tops       = byCategory('Tops');
-  const bottoms    = byCategory('Bottoms');
-  const dresses    = byCategory('Dresses');
-  const outerwear  = byCategory('Outerwear');
-  const shoes      = byCategory('Shoes');
-  const bags       = byCategory('Bags');
-  const accs       = byCategory('Accessories');
-
-  const results: RecommendedOutfit[] = [];
-  const usedCombos = new Set<string>();
-
-  const makeOutfit = (pieces: (ClothingItem | undefined)[], label: string): RecommendedOutfit | null => {
-    const valid = pieces.filter(Boolean) as ClothingItem[];
-    if (valid.length < 2) return null;
-    const key = valid.map(p => p.id).sort().join('-');
-    if (usedCombos.has(key)) return null;
-    usedCombos.add(key);
-    return { id: key, name: label, occasion, pieces: valid };
-  };
-
-  // Strategy A: top + bottom (+ optional shoes/bag)
-  const shuffledTops    = [...tops].sort(() => Math.random() - 0.5);
-  const shuffledBottoms = [...bottoms].sort(() => Math.random() - 0.5);
-  const shuffledDresses = [...dresses].sort(() => Math.random() - 0.5);
-
-  const topBottomNames = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look'];
-  const dressNames     = ['Dress to Impress', 'Effortless Glam', 'Boho Dream', 'Soft & Sweet'];
-
-  for (let i = 0; i < shuffledTops.length && results.length < 3; i++) {
-    for (let j = 0; j < shuffledBottoms.length && results.length < 3; j++) {
-      const outfit = makeOutfit(
-        [shuffledTops[i], shuffledBottoms[j], pick(shoes), pick(bags)],
-        topBottomNames[results.length] ?? 'My Look',
-      );
-      if (outfit) results.push(outfit);
-    }
-  }
-
-  // Strategy B: dress (+ optional shoes/acc/bag)
-  for (let i = 0; i < shuffledDresses.length && results.length < 3; i++) {
-    const outfit = makeOutfit(
-      [shuffledDresses[i], pick(shoes), pick(bags), pick(accs)],
-      dressNames[results.length] ?? 'Dress Look',
-    );
-    if (outfit) results.push(outfit);
-  }
-
-  // Strategy C: outerwear + top + bottom if still short
-  const shuffledOuter = [...outerwear].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < shuffledOuter.length && results.length < 3; i++) {
-    const outfit = makeOutfit(
-      [shuffledOuter[i], pick(tops), pick(bottoms), pick(shoes)],
-      ['Layered Look', 'Power Outfit', 'Cozy Layers'][results.length] ?? 'Layered',
-    );
-    if (outfit) results.push(outfit);
-  }
-
-  return results.slice(0, 3);
-}
-
-// ── Overlay component ─────────────────────────────────────────
-// Each garment PNG (transparent background) replaces the matching zone
-// on the body photo. A solid backdrop covers the original clothing first.
-function ClothingOverlay({ pieces, photoH, photoW }: { pieces: ClothingItem[]; photoH: number; photoW: number }) {
-  const renderOrder: SlotKey[] = ['full', 'bottom', 'top', 'outerwear', 'shoes', 'bag', 'acc'];
-  const slotMap: Partial<Record<SlotKey, ClothingItem>> = {};
-  for (const piece of pieces) {
-    const slot = CAT_TO_SLOT[piece.category];
-    if (slot && !slotMap[slot]) slotMap[slot] = piece;
-  }
-
-  return (
-    <>
-      {renderOrder.map(slot => {
-        const item = slotMap[slot];
-        if (!item) return null;
-        const zone = OVERLAY_ZONES[slot];
-        const top   = zone.top   * photoH;
-        const left  = zone.left  * photoW;
-        const zoneW = zone.width * photoW;
-        const zoneH = zone.height * photoH;
-
-        return (
-          <View key={slot} style={{ position: 'absolute', top, left, width: zoneW, height: zoneH }}>
-            {/* Solid cover hides the original clothing in this zone */}
-            <View style={{ ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(245,240,240,0.92)', borderRadius: 6 }} />
-            <Image
-              source={{ uri: item.image }}
-              style={{ width: '100%', height: '100%' }}
-              resizeMode="contain"
-            />
-          </View>
-        );
-      })}
-    </>
-  );
-}
-
-// ── Outfit card: full-width body photo with clothes overlaid ──
-function OutfitCard({ outfit, bodyPhoto }: { outfit: RecommendedOutfit; bodyPhoto: string | null }) {
-  const cardW = width - 32; // card has 16px horizontal margin each side
-
-  if (!bodyPhoto) {
-    return (
-      <View style={[card.noPhoto, { height: PHOTO_H }]}>
-        <Text style={card.noPhotoEmoji}>👗</Text>
-        <Text style={card.noPhotoTitle}>{outfit.name}</Text>
-        <Text style={card.noPhotoHint}>Upload a photo in Mix & Match{'\n'}to see outfits on you!</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={{ width: '100%', height: PHOTO_H, position: 'relative' }}>
-      <Image source={{ uri: bodyPhoto }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-      <ClothingOverlay pieces={outfit.pieces} photoH={PHOTO_H} photoW={cardW} />
-    </View>
-  );
-}
-
-const card = StyleSheet.create({
-  noPhoto: {
-    width: '100%', backgroundColor: '#fde8ed',
-    alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24,
-  },
-  noPhotoEmoji: { fontSize: 64 },
-  noPhotoTitle: { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#5c474a' },
-  noPhotoHint: {
-    fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#f8c0c8',
-    textAlign: 'center', marginTop: 8,
-    backgroundColor: 'rgba(248,192,200,0.12)', paddingHorizontal: 16, paddingVertical: 8,
-    borderRadius: 100,
-  },
-});
-
-// ── Props ─────────────────────────────────────────────────────
 interface OutfitRecommendationsSwipeProps {
   onNavigate: (page: string, data?: any) => void;
   clothingItems: ClothingItem[];
 }
 
-// ── Main component ─────────────────────────────────────────────
+// ── Outfit card ───────────────────────────────────────────────
+function OutfitCard({ outfit }: { outfit: RecommendedOutfit }) {
+  return (
+    <View style={{ width: '100%', height: PHOTO_H, position: 'relative' }}>
+      <Image
+        source={{ uri: outfit.compositeUri }}
+        style={{ width: '100%', height: '100%' }}
+        resizeMode="cover"
+      />
+    </View>
+  );
+}
+
+// ── Photo picker panel shown when no body photo yet ───────────
+function PhotoPrompt({ onUploaded }: { onUploaded: (uri: string) => void }) {
+  const [loading, setLoading] = useState(false);
+
+  const pickFromGallery = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') { Alert.alert('Permission needed', 'Allow photo library access.'); return; }
+    setLoading(true);
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
+    setLoading(false);
+    if (!res.canceled) onUploaded(res.assets[0].uri);
+  };
+
+  const takeWithCamera = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') { Alert.alert('Permission needed', 'Allow camera access.'); return; }
+    setLoading(true);
+    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
+    setLoading(false);
+    if (!res.canceled) onUploaded(res.assets[0].uri);
+  };
+
+  return (
+    <View style={ph.root}>
+      <Text style={ph.emoji}>📸</Text>
+      <Text style={ph.title}>Upload your photo first</Text>
+      <Text style={ph.sub}>We'll show recommended outfits on you</Text>
+      {loading ? (
+        <ActivityIndicator color="#f8c0c8" style={{ marginTop: 16 }} />
+      ) : (
+        <View style={{ gap: 10, width: '100%', marginTop: 20 }}>
+          <TouchableOpacity onPress={takeWithCamera} activeOpacity={0.85}>
+            <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={ph.btn}>
+              <Camera size={18} color="white" />
+              <Text style={ph.btnTxt}>Take a Photo</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={pickFromGallery} activeOpacity={0.85}>
+            <View style={ph.btnOutline}>
+              <Upload size={18} color="#f8c0c8" />
+              <Text style={ph.btnOutlineTxt}>Choose from Gallery</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const ph = StyleSheet.create({
+  root: { alignItems: 'center', paddingHorizontal: 20, paddingVertical: 32 },
+  emoji: { fontSize: 52, marginBottom: 12 },
+  title: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151', marginBottom: 6 },
+  sub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
+  btn: {
+    height: 50, borderRadius: 100, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+  },
+  btnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  btnOutline: {
+    height: 50, borderRadius: 100, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderWidth: 1.5, borderColor: '#f8c0c8',
+  },
+  btnOutlineTxt: { color: '#f8c0c8', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+});
+
+// ── Main component ────────────────────────────────────────────
 export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: OutfitRecommendationsSwipeProps) {
-  const [phase, setPhase]       = useState<'filter' | 'swiping' | 'finished'>('filter');
+  const [phase, setPhase]       = useState<'filter' | 'loading' | 'swiping' | 'finished'>('filter');
   const [currentIdx, setCurrentIdx] = useState(0);
   const [liked, setLiked]       = useState<RecommendedOutfit[]>([]);
   const [selOccasions, setSelOccasions] = useState<string[]>([]);
-  const [selSeasons, setSelSeasons]     = useState<string[]>([]);
   const [queue, setQueue]       = useState<RecommendedOutfit[]>([]);
   const [showCalModal, setShowCalModal] = useState(false);
   const [calOutfit, setCalOutfit]       = useState<RecommendedOutfit | null>(null);
   const [bodyPhoto, setBodyPhoto]       = useState<string | null>(null);
   const [photoLoading, setPhotoLoading] = useState(true);
+  const [loadError, setLoadError]       = useState<string | null>(null);
 
   useEffect(() => {
     getBodyPhoto().then(uri => { setBodyPhoto(uri); setPhotoLoading(false); });
   }, []);
+
+  const handlePhotoUploaded = (uri: string) => {
+    setBodyPhoto(uri);
+    saveBodyPhoto(uri);
+  };
 
   const pan = useRef(new Animated.ValueXY()).current;
   const rotate = pan.x.interpolate({
@@ -237,19 +164,90 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
   const toggle = (arr: string[], set: (v: string[]) => void, val: string) =>
     set(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
 
-  const handleStart = () => {
-    const occasion = selOccasions[0] ?? 'Casual';
-    const recs = generateRecommendations(clothingItems, occasion);
-    setQueue(recs);
-    setCurrentIdx(0);
-    setLiked([]);
-    setPhase('swiping');
+  const handleStart = async () => {
+    if (!bodyPhoto) return;
+    setPhase('loading');
+    setLoadError(null);
+    try {
+      const occasion = selOccasions[0] ?? 'Casual';
+      const outfits = await recommendTryOn(bodyPhoto, occasion);
+      if (!outfits.length) {
+        setLoadError('Not enough wardrobe items to generate outfits. Add at least 2 items.');
+        setPhase('filter');
+        return;
+      }
+      const mapped: RecommendedOutfit[] = outfits.map(o => ({
+        id: o.id,
+        name: o.name,
+        occasion: o.occasion,
+        itemIds: o.itemIds,
+        pieces: o.pieces,
+        compositeUri: `data:${o.mimeType};base64,${o.compositeBase64}`,
+      }));
+      setQueue(mapped);
+      setCurrentIdx(0);
+      setLiked([]);
+      setPhase('swiping');
+    } catch (err: any) {
+      setLoadError(`Failed to generate recommendations: ${err.message ?? 'Unknown error'}`);
+      setPhase('filter');
+    }
   };
+
+  const saveLikedOutfit = async (outfit: RecommendedOutfit) => {
+    try {
+      let compositeImageUrl: string | undefined;
+      if (outfit.compositeUri?.startsWith('data:')) {
+        const [header, b64] = outfit.compositeUri.split(',');
+        const mime = header.split(':')[1].split(';')[0];
+        compositeImageUrl = await uploadCompositeImage(b64, mime);
+      }
+      await addFavourite({
+        name: outfit.name,
+        itemIds: outfit.itemIds,
+        occasion: outfit.occasion,
+        compositeImageUrl,
+      });
+    } catch {
+      // silently fail — favourite still shows in the session
+    }
+  };
+
+  const handleLike = useCallback((dir: 'left' | 'right') => {
+    if (dir === 'right') {
+      const outfit = queue[currentIdx];
+      setLiked(p => [...p, outfit]);
+      saveLikedOutfit(outfit);
+    }
+    const toX = dir === 'right' ? width + 100 : -width - 100;
+    Animated.timing(pan, { toValue: { x: toX, y: 0 }, duration: 260, useNativeDriver: false }).start(() => {
+      pan.setValue({ x: 0, y: 0 });
+      const next = currentIdx + 1;
+      if (next >= queue.length) setPhase('finished');
+      else setCurrentIdx(next);
+    });
+  }, [currentIdx, queue, pan]);
 
   const currentOutfit = queue[currentIdx];
   const hasEnoughItems = clothingItems.length >= 2;
 
-  // ── Filter phase ──────────────────────────────────────────────
+  // ── Loading phase ──────────────────────────────────────────────
+  if (phase === 'loading') return (
+    <View style={s.root}>
+      <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
+      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20 }}>
+        <ActivityIndicator size="large" color="#f8c0c8" />
+        <Text style={{ fontSize: 16, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' }}>
+          Building your looks…
+        </Text>
+        <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center', paddingHorizontal: 40 }}>
+          We're trying outfits on your photo. This takes a few seconds.
+        </Text>
+      </SafeAreaView>
+    </View>
+  );
+
+  // ── Filter phase ───────────────────────────────────────────────
   if (phase === 'filter') return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
@@ -272,24 +270,26 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             <Text style={s.filterSub}>We'll mix 3 outfits from your wardrobe{'\n'}and show them on your photo</Text>
           </View>
 
-          {/* Body photo status */}
+          {/* Photo upload or status */}
           {!photoLoading && (
-            <TouchableOpacity
-              onPress={() => onNavigate('wardrobe')}
-              style={[s.photoBanner, bodyPhoto ? s.photoBannerOk : s.photoBannerMissing]}
-              activeOpacity={0.8}
-            >
-              <Text style={s.photoBannerEmoji}>{bodyPhoto ? '✅' : '📸'}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={s.photoBannerTitle}>{bodyPhoto ? 'Your photo is ready' : 'No photo yet'}</Text>
-                <Text style={s.photoBannerSub}>
-                  {bodyPhoto ? 'Outfits will be shown on you!' : 'Tap to upload in Mix & Match first'}
-                </Text>
-              </View>
-            </TouchableOpacity>
+            bodyPhoto ? (
+              <TouchableOpacity
+                onPress={() => onNavigate('wardrobe')}
+                style={[s.photoBanner, s.photoBannerOk]}
+                activeOpacity={0.8}
+              >
+                <Text style={s.photoBannerEmoji}>✅</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.photoBannerTitle}>Your photo is ready</Text>
+                  <Text style={s.photoBannerSub}>Outfits will be shown on you!</Text>
+                </View>
+              </TouchableOpacity>
+            ) : (
+              <PhotoPrompt onUploaded={handlePhotoUploaded} />
+            )
           )}
 
-          {/* Wardrobe items status */}
+          {/* Wardrobe status */}
           <TouchableOpacity
             onPress={() => onNavigate('scan')}
             style={[s.photoBanner, hasEnoughItems ? s.photoBannerOk : s.photoBannerMissing]}
@@ -301,10 +301,16 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
                 {hasEnoughItems ? `${clothingItems.length} wardrobe items` : 'No wardrobe items yet'}
               </Text>
               <Text style={s.photoBannerSub}>
-                {hasEnoughItems ? 'We\'ll mix outfits from your clothes' : 'Add at least 2 items to get recommendations'}
+                {hasEnoughItems ? "We'll mix outfits from your clothes" : 'Add at least 2 items to get recommendations'}
               </Text>
             </View>
           </TouchableOpacity>
+
+          {loadError && (
+            <View style={s.errorBanner}>
+              <Text style={s.errorBannerTxt}>{loadError}</Text>
+            </View>
+          )}
 
           <Text style={s.filterSectionLabel}>Occasion</Text>
           <View style={s.chipRow}>
@@ -320,29 +326,20 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             })}
           </View>
 
-          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Season</Text>
-          <View style={s.chipRow}>
-            {SEASONS.map(ss => {
-              const active = selSeasons.includes(ss);
-              return (
-                <TouchableOpacity key={ss} onPress={() => toggle(selSeasons, setSelSeasons, ss)} activeOpacity={0.8}>
-                  {active
-                    ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{ss}</Text></LinearGradient>
-                    : <View style={s.chip}><Text style={s.chipTxt}>{ss}</Text></View>}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <TouchableOpacity onPress={handleStart} disabled={!hasEnoughItems} activeOpacity={0.85} style={{ marginTop: 36 }}>
+          <TouchableOpacity
+            onPress={handleStart}
+            disabled={!hasEnoughItems || !bodyPhoto}
+            activeOpacity={0.85}
+            style={{ marginTop: 36 }}
+          >
             <LinearGradient
-              colors={hasEnoughItems ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+              colors={hasEnoughItems && bodyPhoto ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
               style={s.startBtn}
             >
-              <Sparkles size={20} color={hasEnoughItems ? 'white' : '#9ca3af'} />
-              <Text style={[s.startBtnTxt, !hasEnoughItems && { color: '#9ca3af' }]}>
-                {hasEnoughItems ? 'Get 3 Suggestions' : 'Add clothes first'}
+              <Sparkles size={20} color={hasEnoughItems && bodyPhoto ? 'white' : '#9ca3af'} />
+              <Text style={[s.startBtnTxt, !(hasEnoughItems && bodyPhoto) && { color: '#9ca3af' }]}>
+                {!bodyPhoto ? 'Upload photo first' : !hasEnoughItems ? 'Add clothes first' : 'Get 3 Suggestions'}
               </Text>
             </LinearGradient>
           </TouchableOpacity>
@@ -353,7 +350,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
     </View>
   );
 
-  // ── Finished phase ────────────────────────────────────────────
+  // ── Finished phase ─────────────────────────────────────────────
   if (phase === 'finished') return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
@@ -373,8 +370,8 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             <Text style={s.finishedTitle}>That's all 3 looks!</Text>
             <Text style={s.finishedSub}>
               {liked.length === 0
-                ? 'Not feeling any of them? Try again for fresh combos.'
-                : `You loved ${liked.length} outfit${liked.length !== 1 ? 's' : ''}`}
+                ? 'Not feeling any? Try again for fresh combos.'
+                : `You loved ${liked.length} outfit${liked.length !== 1 ? 's' : ''} — saved to favourites!`}
             </Text>
           </View>
 
@@ -382,12 +379,15 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             <View style={s.likedList}>
               {liked.map(o => (
                 <View key={o.id} style={s.likedRow}>
-                  {/* Mini outfit strip */}
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.likedPiecesScroll}>
-                    {o.pieces.map(p => (
-                      <Image key={p.id} source={{ uri: p.image }} style={s.likedPieceImg} resizeMode="cover" />
-                    ))}
-                  </ScrollView>
+                  {o.compositeUri ? (
+                    <Image source={{ uri: o.compositeUri }} style={s.likedComposite} resizeMode="cover" />
+                  ) : (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.likedPiecesScroll}>
+                      {o.pieces.map(p => (
+                        <Image key={p.id} source={{ uri: p.image }} style={s.likedPieceImg} resizeMode="cover" />
+                      ))}
+                    </ScrollView>
+                  )}
                   <View style={s.likedInfo}>
                     <Text style={s.likedName} numberOfLines={1}>{o.name}</Text>
                     <Text style={s.likedOccasion}>{o.occasion}</Text>
@@ -436,7 +436,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
     </View>
   );
 
-  // ── Swiping phase ─────────────────────────────────────────────
+  // ── Swiping phase ──────────────────────────────────────────────
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
@@ -455,20 +455,17 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
           </TouchableOpacity>
         </LinearGradient>
 
-        {/* Dot progress — 3 dots */}
         <View style={s.dotRow}>
           {queue.map((_, i) => (
             <View key={i} style={[s.dot, i === currentIdx && s.dotActive, i < currentIdx && s.dotDone]} />
           ))}
         </View>
 
-        {/* Swipe card */}
         <View style={s.cardArea}>
           <Animated.View
             style={[s.card, { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate }] }]}
             {...panResponder.panHandlers}
           >
-            {/* LOVE / SKIP stamps */}
             <Animated.View style={[s.stamp, s.likeStamp, { opacity: likeOpacity }]}>
               <Text style={s.stampTxt}>LOVE IT</Text>
             </Animated.View>
@@ -476,15 +473,8 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
               <Text style={s.stampTxt}>SKIP</Text>
             </Animated.View>
 
-            {/* Body photo with clothes overlaid */}
-            {photoLoading
-              ? <View style={{ height: PHOTO_H, alignItems: 'center', justifyContent: 'center' }}>
-                  <ActivityIndicator color="#f8c0c8" size="large" />
-                </View>
-              : <OutfitCard outfit={currentOutfit} bodyPhoto={bodyPhoto} />
-            }
+            <OutfitCard outfit={currentOutfit} />
 
-            {/* Outfit info overlay at bottom */}
             <LinearGradient
               colors={['transparent', 'rgba(0,0,0,0.75)']}
               style={s.cardInfoGrad}
@@ -494,7 +484,6 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
                 <Text style={s.catBadgeTxt}>{currentOutfit.occasion}</Text>
               </View>
               <Text style={s.cardName}>{currentOutfit.name}</Text>
-              {/* Piece names */}
               <Text style={s.cardPieces} numberOfLines={2}>
                 {currentOutfit.pieces.map(p => p.name).join(' · ')}
               </Text>
@@ -502,14 +491,12 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
           </Animated.View>
         </View>
 
-        {/* Swipe hint on first card */}
         {currentIdx === 0 && (
           <Text style={s.swipeHint}>← Swipe to skip  ·  Swipe to love →</Text>
         )}
 
-        {/* Action buttons */}
         <View style={s.swipeBtns}>
-          <TouchableOpacity onPress={() => doSwipe('left')} style={s.nopeBtn} activeOpacity={0.8}>
+          <TouchableOpacity onPress={() => handleLike('left')} style={s.nopeBtn} activeOpacity={0.8}>
             <XIcon size={28} color="#f87171" />
           </TouchableOpacity>
           <TouchableOpacity
@@ -519,14 +506,13 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
           >
             <Calendar size={20} color="#a8d8ea" />
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => doSwipe('right')} style={s.likeBtn} activeOpacity={0.8}>
+          <TouchableOpacity onPress={() => handleLike('right')} style={s.likeBtn} activeOpacity={0.8}>
             <Heart size={28} color="#f8c0c8" fill="#f8c0c8" />
           </TouchableOpacity>
         </View>
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
 
-        {/* Calendar modal */}
         <Modal visible={showCalModal} transparent animationType="slide" statusBarTranslucent>
           <Pressable style={s.overlay} onPress={() => setShowCalModal(false)}>
             <Pressable style={s.sheet} onPress={() => {}}>
@@ -551,7 +537,6 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
   );
 }
 
-// ── Styles ─────────────────────────────────────────────────────
 const s = StyleSheet.create({
   root: { flex: 1 },
   header: {
@@ -564,13 +549,11 @@ const s = StyleSheet.create({
   headerSub: { fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium', color: '#c26b7a' },
   iconBtn: { padding: 8, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.6)' },
 
-  // Dot progress
   dotRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 10 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#e5e7eb' },
   dotActive: { backgroundColor: '#f8c0c8', width: 24, borderRadius: 4 },
   dotDone: { backgroundColor: '#10B981' },
 
-  // Card
   cardArea: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   card: {
     width: '100%', borderRadius: 24, overflow: 'hidden', backgroundColor: '#f3f4f6',
@@ -585,23 +568,20 @@ const s = StyleSheet.create({
     borderRadius: 8, borderWidth: 3.5, zIndex: 10,
   },
   likeStamp: { right: 20, borderColor: '#4ade80', transform: [{ rotate: '15deg' }] },
-  nopeStamp: { left: 20,  borderColor: '#f87171', transform: [{ rotate: '-15deg' }] },
-  stampTxt:  { fontSize: 26, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  nopeStamp: { left: 20, borderColor: '#f87171', transform: [{ rotate: '-15deg' }] },
+  stampTxt: { fontSize: 26, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
   catBadge: {
     backgroundColor: 'rgba(255,255,255,0.25)', paddingHorizontal: 10, paddingVertical: 4,
     borderRadius: 100, alignSelf: 'flex-start',
   },
   catBadgeTxt: { fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: 'white' },
-  cardName:   { fontSize: 24, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  cardName: { fontSize: 24, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
   cardPieces: { fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: 'rgba(255,255,255,0.8)' },
 
-  // Swipe hint
   swipeHint: {
     textAlign: 'center', fontSize: 12,
     fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 4,
   },
-
-  // Swipe buttons
   swipeBtns: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 20, paddingVertical: 12 },
   nopeBtn: {
     width: 60, height: 60, borderRadius: 30, backgroundColor: 'white',
@@ -619,7 +599,6 @@ const s = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 3,
   },
 
-  // Photo status banners
   photoBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     borderRadius: 16, padding: 14, marginBottom: 14, borderWidth: 1.5,
@@ -630,7 +609,12 @@ const s = StyleSheet.create({
   photoBannerTitle:   { fontSize: 14, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   photoBannerSub:     { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginTop: 2 },
 
-  // Filter screen
+  errorBanner: {
+    backgroundColor: '#fff5f5', borderRadius: 12, padding: 12,
+    borderWidth: 1, borderColor: '#fecaca', marginBottom: 16,
+  },
+  errorBannerTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#ef4444' },
+
   filterScroll: { padding: 24, paddingBottom: 80 },
   filterHero: { alignItems: 'center', paddingBottom: 24, gap: 12 },
   filterIcon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
@@ -646,7 +630,6 @@ const s = StyleSheet.create({
   },
   startBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
 
-  // Finished screen
   finishedEmoji: { fontSize: 64, marginBottom: 16 },
   finishedTitle: { fontSize: 24, fontFamily: 'PlusJakartaSans_700Bold', color: '#5c474a', marginBottom: 8 },
   finishedSub: { fontSize: 15, fontFamily: 'PlusJakartaSans_400Regular', color: '#8b7b7e', marginBottom: 8 },
@@ -656,13 +639,13 @@ const s = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2,
     gap: 10,
   },
+  likedComposite: { width: '100%', height: 120, borderRadius: 10 },
   likedPiecesScroll: { flexGrow: 0 },
   likedPieceImg: { width: 52, height: 52, borderRadius: 10, marginRight: 6 },
   likedInfo: { gap: 2 },
   likedName: { fontSize: 14, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151' },
   likedOccasion: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' },
 
-  // Modal
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 48 },
   sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },

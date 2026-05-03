@@ -1,5 +1,5 @@
 // src/components/ProfilePage.tsx
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Switch, Modal, Pressable, SafeAreaView, Alert,
@@ -8,31 +8,34 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2 } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
+import {
+  getProfileStats, getSavedOutfits, getFavourites,
+  deleteSavedOutfit, deleteFavourite,
+} from '../services/api';
+import type { SavedOutfit } from '../services/api';
 
 interface ProfilePageProps {
   onNavigate: (page: string) => void;
+  onLogout?: () => void;
+  clothingItems?: { id: string }[];
 }
 
-const SAVED_OUTFITS = [
-  { id: 1, name: 'Summer Casual' }, { id: 2, name: 'Date Night Look' },
-  { id: 3, name: 'Office Ready' }, { id: 4, name: 'Beach Vibes' },
-  { id: 5, name: 'Winter Cozy' },
-];
-
-const FAV_OUTFITS = [
-  { id: 6, name: 'Cool & Casual' }, { id: 7, name: 'Party Ready' },
-  { id: 8, name: 'Office Chic' }, { id: 9, name: 'Street Style' },
-  { id: 10, name: 'Date Night' },
-];
-
-export function ProfilePage({ onNavigate }: ProfilePageProps) {
+export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps) {
   const { user, signOut } = useAuth();
 
-  const [saved, setSaved]     = useState(SAVED_OUTFITS);
-  const [favs, setFavs]       = useState(FAV_OUTFITS);
-  const [modal, setModal]     = useState<'outfits' | 'favorites' | null>(null);
-  const [notifOn, setNotifOn] = useState(true);
+  const [saved, setSaved]         = useState<SavedOutfit[]>([]);
+  const [favs, setFavs]           = useState<SavedOutfit[]>([]);
+  const [modal, setModal]         = useState<'outfits' | 'favorites' | null>(null);
+  const [notifOn, setNotifOn]     = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(true);
+
+  useEffect(() => {
+    Promise.all([getSavedOutfits(), getFavourites()])
+      .then(([s, f]) => { setSaved(s); setFavs(f); })
+      .catch(() => {})
+      .finally(() => setStatsLoading(false));
+  }, []);
 
   // Display name: from Google metadata, or email prefix, or fallback
   const displayName = user?.user_metadata?.full_name
@@ -63,9 +66,9 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
   };
 
   const stats = [
-    { Icon: ShoppingBag, label: 'Items',      value: '127',          color: '#f8c0c8', type: null },
-    { Icon: Sparkles,    label: 'Outfits',    value: String(saved.length), color: '#a8d8ea', type: 'outfits' },
-    { Icon: Heart,       label: 'Favourites', value: String(favs.length),  color: '#f8c0c8', type: 'favorites' },
+    { Icon: ShoppingBag, label: 'Items',      value: String(clothingItems.length), color: '#f8c0c8', type: null },
+    { Icon: Sparkles,    label: 'Outfits',    value: statsLoading ? '–' : String(saved.length), color: '#a8d8ea', type: 'outfits' },
+    { Icon: Heart,       label: 'Favourites', value: statsLoading ? '–' : String(favs.length),  color: '#f8c0c8', type: 'favorites' },
   ];
 
   return (
@@ -210,9 +213,14 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
                     <Text style={s.outfitName}>{o.name}</Text>
                     <TouchableOpacity
                       hitSlop={8}
-                      onPress={() => {
-                        if (modal === 'outfits') setSaved(p => p.filter(x => x.id !== o.id));
-                        else setFavs(p => p.filter(x => x.id !== o.id));
+                      onPress={async () => {
+                        if (modal === 'outfits') {
+                          setSaved(p => p.filter(x => x.id !== o.id));
+                          try { await deleteSavedOutfit(o.id); } catch {}
+                        } else {
+                          setFavs(p => p.filter(x => x.id !== o.id));
+                          try { await deleteFavourite(o.id); } catch {}
+                        }
                       }}
                     >
                       <Trash2 size={18} color="#dc2626" />

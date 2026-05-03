@@ -565,20 +565,19 @@ async def upload_and_analyze(
     user_id: str = Depends(get_user_id),
 ):
     """
-    All-in-one endpoint for the Add Clothes flow:
+    Used for mix-and-match / recommendation flows:
       1. Check image quality
       2. Remove background (rembg — local ONNX)
-      3. Check garment visibility — if garment not fully visible, instruct user to retake
-      4. Analyze clothing attributes on the bg-removed image
+      3. Check garment visibility
+      4. Full clothing analysis on bg-removed image
 
     Returns:
-      - processedImageBase64: transparent PNG of garment (use as item.image)
+      - processedImageBase64: transparent PNG of garment
       - visibilityOk / visibilityMessage: whether to prompt reupload
-      - item: detected clothing attributes
+      - item: full detected clothing attributes
     """
     image_bytes = await file.read()
 
-    # Step 1 — quality gate
     quality = _check_image_quality(image_bytes)
 
     if not quality["ok"] and quality["score"] < 15:
@@ -592,21 +591,15 @@ async def upload_and_analyze(
             "visibilityMessage": quality["issues"][0] if quality["issues"] else "Image quality too low.",
         }
 
-    # Step 2 — background removal
     try:
         processed_bytes = _remove_background(image_bytes)
     except Exception as exc:
         import traceback
         traceback.print_exc()
-        # Fall back to original image so analysis can still run
         processed_bytes = image_bytes
 
-    # Step 3 — garment visibility check
     visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
-
     processed_b64 = base64.b64encode(processed_bytes).decode()
-
-    # Step 4 — clothing analysis on the bg-removed image
     item = _analyze_clothing(processed_bytes)
 
     return {
@@ -614,6 +607,57 @@ async def upload_and_analyze(
         "quality": quality,
         "processedImageBase64": processed_b64,
         "mimeType": "image/png",
+        "item": item,
+        "visibilityOk": visibility_ok,
+        "visibilityMessage": visibility_msg,
+    }
+
+
+@router.post("/add-and-analyze")
+async def add_and_analyze(
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_user_id),
+):
+    """
+    Lightweight endpoint for the Add Clothes flow — NO background removal.
+    Only extracts basic info: category, subcategory, colors, name.
+    The original image is kept as-is (no bg strip).
+    """
+    image_bytes = await file.read()
+
+    quality = _check_image_quality(image_bytes)
+
+    if not quality["ok"] and quality["score"] < 15:
+        return {
+            "success": False,
+            "quality": quality,
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": quality["issues"][0] if quality["issues"] else "Image quality too low.",
+        }
+
+    # Run bg removal only for classification shape heuristic, but don't return the stripped image
+    try:
+        processed_bytes = _remove_background(image_bytes)
+    except Exception:
+        processed_bytes = image_bytes
+
+    colors = _extract_colors(processed_bytes, n=3)
+    category, sub_category = _classify_category(processed_bytes)
+    primary_color = colors[0] if colors else "Unknown"
+
+    item = {
+        "name": f"{primary_color} {sub_category}",
+        "category": category,
+        "subCategory": sub_category,
+        "colors": colors,
+    }
+
+    visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
+
+    return {
+        "success": True,
+        "quality": quality,
         "item": item,
         "visibilityOk": visibility_ok,
         "visibilityMessage": visibility_msg,

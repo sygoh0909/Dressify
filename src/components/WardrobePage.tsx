@@ -1,6 +1,6 @@
 // src/components/WardrobePage.tsx
-// Mix & Match Studio — clothes overlay on body photo
-import { useState, useEffect } from 'react';
+// Mix & Match Studio — server-side virtual try-on via /tryon/mix-and-match
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Modal, Pressable, SafeAreaView, Dimensions, Image,
@@ -8,16 +8,16 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
-import { Upload, Save, X, Calendar, Check, Sparkles, RefreshCw, Shirt } from 'lucide-react-native';
+import { Upload, Save, X, Calendar, Check, Sparkles, RefreshCw, Shirt, Camera } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { getBodyPhoto, saveBodyPhoto } from '../services/storage';
+import { mixAndMatch, saveOutfit, uploadCompositeImage } from '../services/api';
 import type { ClothingItem } from '../../App';
 
 const { width, height } = Dimensions.get('window');
-const PHOTO_H = height * 0.5;
+const PHOTO_H = height * 0.52;
 const CARD_W  = (width - 52) / 3;
 
-// Categories that appear in the Mix & Match tab
 const CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Bags', 'Accessories'] as const;
 type Cat = typeof CATS[number];
 
@@ -28,13 +28,8 @@ const CAT_SLOT: Record<Cat, SlotKey> = {
 };
 
 interface SelectedOutfit {
-  top?: ClothingItem;
-  bottom?: ClothingItem;
-  full?: ClothingItem;
-  outerwear?: ClothingItem;
-  shoes?: ClothingItem;
-  bag?: ClothingItem;
-  acc?: ClothingItem;
+  top?: ClothingItem; bottom?: ClothingItem; full?: ClothingItem;
+  outerwear?: ClothingItem; shoes?: ClothingItem; bag?: ClothingItem; acc?: ClothingItem;
 }
 
 interface WardrobePageProps {
@@ -42,23 +37,11 @@ interface WardrobePageProps {
   clothingItems: ClothingItem[];
 }
 
-// Overlay zones as fractions of photo height/width
-// These position clothing images on top of the body photo
-const OVERLAY_ZONES: Record<SlotKey, { top: number; left: number; width: number; height: number }> = {
-  full:       { top: 0.08,  left: 0.08, width: 0.84, height: 0.70 },
-  outerwear:  { top: 0.07,  left: 0.06, width: 0.88, height: 0.52 },
-  top:        { top: 0.10,  left: 0.10, width: 0.80, height: 0.40 },
-  bottom:     { top: 0.48,  left: 0.10, width: 0.80, height: 0.36 },
-  shoes:      { top: 0.82,  left: 0.15, width: 0.70, height: 0.16 },
-  bag:        { top: 0.45,  left: 0.62, width: 0.34, height: 0.28 },
-  acc:        { top: 0.04,  left: 0.62, width: 0.30, height: 0.18 },
-};
-
 // ── Upload screen ─────────────────────────────────────────────
 function UploadScreen({ onUpload }: { onUpload: (uri: string) => void }) {
   const [loading, setLoading] = useState(false);
 
-  const pick = async () => {
+  const pickFromGallery = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       Alert.alert('Permission needed', 'Please allow photo library access in your phone settings.');
@@ -66,15 +49,24 @@ function UploadScreen({ onUpload }: { onUpload: (uri: string) => void }) {
     }
     setLoading(true);
     const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: false,
-      quality: 0.9,
+      mediaTypes: ['images'], allowsEditing: false, quality: 0.9,
     });
     setLoading(false);
-    if (!res.canceled) {
-      onUpload(res.assets[0].uri);
-      saveBodyPhoto(res.assets[0].uri);
+    if (!res.canceled) onUpload(res.assets[0].uri);
+  };
+
+  const takeWithCamera = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Please allow camera access in your phone settings.');
+      return;
     }
+    setLoading(true);
+    const res = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'], allowsEditing: false, quality: 0.9,
+    });
+    setLoading(false);
+    if (!res.canceled) onUpload(res.assets[0].uri);
   };
 
   return (
@@ -94,16 +86,16 @@ function UploadScreen({ onUpload }: { onUpload: (uri: string) => void }) {
             <Text style={{ fontSize: 44 }}>👠</Text>
           </View>
           <Text style={u.heroTitle}>Your Virtual Fitting Room</Text>
-          <Text style={u.heroSub}>Upload a full-body photo, then tap your clothes to try them on</Text>
+          <Text style={u.heroSub}>Upload a full-body photo, then tap wardrobe items to try them on</Text>
         </LinearGradient>
 
         <View style={u.card}>
           <Text style={u.cardTitle}>How it works</Text>
           {[
-            { n: '1', t: 'Upload a front-facing, full-body photo' },
+            { n: '1', t: 'Upload a front-facing, full-body photo of yourself' },
             { n: '2', t: 'Browse your wardrobe items by category' },
-            { n: '3', t: 'Tap any item — it overlays on your photo' },
-            { n: '4', t: 'Save your favourite outfit combinations' },
+            { n: '3', t: 'Tap any item to virtually try it on your photo' },
+            { n: '4', t: 'Mix pieces and save your favourite looks' },
           ].map(step => (
             <View key={step.n} style={u.stepRow}>
               <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={u.stepBubble}>
@@ -117,24 +109,38 @@ function UploadScreen({ onUpload }: { onUpload: (uri: string) => void }) {
         <View style={u.tipsCard}>
           <Text style={u.cardTitle}>📸 Best photo tips</Text>
           {[
-            'Face the camera directly, full body visible head to toe',
+            'Face the camera, full body visible head to toe',
             'Stand against a plain, light-coloured wall',
-            'Good natural lighting makes overlays look cleaner',
-            'Arms slightly away from body works best',
+            'Keep arms slightly away from your body',
+            'Good lighting makes overlays look more natural',
           ].map(t => <Text key={t} style={u.tipT}>• {t}</Text>)}
         </View>
 
-        <TouchableOpacity onPress={pick} disabled={loading} activeOpacity={0.85}>
-          <LinearGradient
-            colors={['#f8c0c8', '#a8d8ea']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={u.uploadBtn}
-          >
-            {loading
-              ? <ActivityIndicator color="white" />
-              : <><Upload size={22} color="white" /><Text style={u.uploadTxt}>Upload My Photo from Gallery</Text></>}
-          </LinearGradient>
-        </TouchableOpacity>
+        {loading ? (
+          <View style={[u.uploadBtn, { justifyContent: 'center' }]}>
+            <ActivityIndicator color="white" />
+          </View>
+        ) : (
+          <>
+            <TouchableOpacity onPress={takeWithCamera} activeOpacity={0.85}>
+              <LinearGradient
+                colors={['#f8c0c8', '#a8d8ea']}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                style={u.uploadBtn}
+              >
+                <Camera size={22} color="white" />
+                <Text style={u.uploadTxt}>Take a Photo</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={pickFromGallery} activeOpacity={0.85}>
+              <View style={u.uploadBtnOutline}>
+                <Upload size={20} color="#f8c0c8" />
+                <Text style={u.uploadTxtOutline}>Upload from Gallery</Text>
+              </View>
+            </TouchableOpacity>
+          </>
+        )}
 
         <Text style={u.privacyTxt}>🔒 Your photo stays on your device only</Text>
       </ScrollView>
@@ -142,66 +148,62 @@ function UploadScreen({ onUpload }: { onUpload: (uri: string) => void }) {
   );
 }
 
-// ── Clothing overlay rendered on top of body photo ────────────
-// Each garment is rendered as a transparent PNG that covers (replaces)
-// the corresponding zone on the body photo. A subtle mask behind each
-// garment slightly dims the original clothing in that zone so the new
-// piece appears to replace it rather than merely float on top.
-function ClothingOverlay({ outfit, photoH }: { outfit: SelectedOutfit; photoH: number }) {
-  const renderOrder: SlotKey[] = ['full', 'bottom', 'top', 'outerwear', 'shoes', 'bag', 'acc'];
-
-  return (
-    <>
-      {renderOrder.map(slot => {
-        const item = outfit[slot];
-        if (!item) return null;
-        const zone = OVERLAY_ZONES[slot];
-        const photoWidth = width - 28;
-
-        const top    = zone.top    * photoH;
-        const left   = zone.left   * photoWidth;
-        const zoneW  = zone.width  * photoWidth;
-        const zoneH  = zone.height * photoH;
-
-        return (
-          <View key={slot} style={{ position: 'absolute', top, left, width: zoneW, height: zoneH }}>
-            {/* Mask: dims original clothing zone so replaced item looks natural */}
-            <View
-              style={{
-                ...StyleSheet.absoluteFillObject,
-                backgroundColor: 'rgba(245,240,240,0.55)',
-                borderRadius: 4,
-              }}
-            />
-            {/* The bg-removed garment image */}
-            <Image
-              source={{ uri: item.image }}
-              style={{ width: '100%', height: '100%' }}
-              resizeMode="contain"
-            />
-          </View>
-        );
-      })}
-    </>
-  );
-}
-
 // ── Main Studio ───────────────────────────────────────────────
 export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
-  const [bodyPhoto, setBodyPhoto] = useState<string | null>(null);
-  const [photoLoading, setPhotoLoading] = useState(true);
-  const [selectedCat, setSelectedCat] = useState<Cat>('Tops');
-  const [outfit, setOutfit] = useState<SelectedOutfit>({});
-  const [showSave, setShowSave] = useState(false);
+  const [bodyPhoto, setBodyPhoto]           = useState<string | null>(null);
+  const [photoLoading, setPhotoLoading]     = useState(true);
+  const [selectedCat, setSelectedCat]       = useState<Cat>('Tops');
+  const [outfit, setOutfit]                 = useState<SelectedOutfit>({});
+  const [showSave, setShowSave]             = useState(false);
   const [showChangePhoto, setShowChangePhoto] = useState(false);
-  const [outfitName, setOutfitName] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [outfitName, setOutfitName]         = useState('');
+  const [saved, setSaved]                   = useState(false);
+
+  // Try-on composite state
+  const [compositeUri, setCompositeUri]     = useState<string | null>(null);
+  const [tryingOn, setTryingOn]             = useState(false);
+  const [tryOnError, setTryOnError]         = useState<string | null>(null);
+
+  // Debounce try-on calls
+  const tryOnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     getBodyPhoto().then(uri => {
       if (uri) setBodyPhoto(uri);
       setPhotoLoading(false);
     });
+  }, []);
+
+  // Trigger server-side try-on whenever outfit selection changes
+  useEffect(() => {
+    const items = Object.values(outfit).filter(Boolean) as ClothingItem[];
+    if (!bodyPhoto || items.length === 0) {
+      setCompositeUri(null);
+      return;
+    }
+
+    if (tryOnTimer.current) clearTimeout(tryOnTimer.current);
+    tryOnTimer.current = setTimeout(async () => {
+      setTryingOn(true);
+      setTryOnError(null);
+      try {
+        const ids = items.map(i => i.id);
+        const result = await mixAndMatch(bodyPhoto, ids);
+        setCompositeUri(`data:${result.mimeType};base64,${result.compositeBase64}`);
+      } catch (err: any) {
+        setTryOnError('Try-on failed — showing original photo');
+        setCompositeUri(null);
+      } finally {
+        setTryingOn(false);
+      }
+    }, 600); // debounce 600ms so rapid taps don't spam requests
+  }, [outfit, bodyPhoto]);
+
+  const uploadPhoto = useCallback((uri: string) => {
+    setBodyPhoto(uri);
+    saveBodyPhoto(uri);
+    setOutfit({});
+    setCompositeUri(null);
   }, []);
 
   if (photoLoading) {
@@ -215,25 +217,20 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
   if (!bodyPhoto) {
     return (
       <View style={{ flex: 1 }}>
-        <UploadScreen onUpload={(uri) => { setBodyPhoto(uri); saveBodyPhoto(uri); }} />
+        <UploadScreen onUpload={uploadPhoto} />
         <BottomNavigation currentPage="wardrobe" onNavigate={onNavigate} />
       </View>
     );
   }
 
-  // Filter user's wardrobe by selected category
-  const garments = clothingItems.filter(item =>
-    item.category === selectedCat
-  );
+  const garments = clothingItems.filter(item => item.category === selectedCat);
 
   const selectItem = (item: ClothingItem) => {
     const slot = CAT_SLOT[item.category as Cat];
     if (!slot) return;
     setOutfit(prev => {
       if (prev[slot]?.id === item.id) {
-        const next = { ...prev };
-        delete next[slot];
-        return next;
+        const next = { ...prev }; delete next[slot]; return next;
       }
       if (slot === 'full') return { ...prev, full: item, top: undefined, bottom: undefined };
       if (slot === 'top' || slot === 'bottom') return { ...prev, [slot]: item, full: undefined };
@@ -249,26 +246,46 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
   const outfitItems = Object.values(outfit).filter(Boolean) as ClothingItem[];
   const count = outfitItems.length;
 
-  const changePhoto = async () => {
+  const changePhoto = async (source: 'camera' | 'gallery') => {
     setShowChangePhoto(false);
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') { Alert.alert('Permission needed', 'Allow photo library access.'); return; }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'], allowsEditing: false, quality: 0.9,
-    });
-    if (!res.canceled) {
-      const uri = res.assets[0].uri;
-      setBodyPhoto(uri);
-      saveBodyPhoto(uri);
-      setOutfit({});
+    if (source === 'camera') {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') { Alert.alert('Permission needed', 'Allow camera access.'); return; }
+      const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
+      if (!res.canceled) uploadPhoto(res.assets[0].uri);
+    } else {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') { Alert.alert('Permission needed', 'Allow photo library access.'); return; }
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
+      if (!res.canceled) uploadPhoto(res.assets[0].uri);
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!outfitName.trim()) return;
-    setSaved(true);
-    setTimeout(() => { setSaved(false); setShowSave(false); setOutfitName(''); }, 1600);
+    try {
+      // Upload composite image if we have one, otherwise skip
+      let compositeImageUrl: string | undefined;
+      if (compositeUri?.startsWith('data:')) {
+        const [header, b64] = compositeUri.split(',');
+        const mime = header.split(':')[1].split(';')[0];
+        compositeImageUrl = await uploadCompositeImage(b64, mime);
+      }
+      await saveOutfit({
+        name: outfitName.trim(),
+        itemIds: outfitItems.map(i => i.id),
+        occasion: undefined,
+        compositeImageUrl,
+      });
+      setSaved(true);
+      setTimeout(() => { setSaved(false); setShowSave(false); setOutfitName(''); }, 1600);
+    } catch {
+      Alert.alert('Save failed', 'Could not save the outfit. Please try again.');
+    }
   };
+
+  // Display: show composite if available, else show original body photo
+  const displayUri = compositeUri ?? bodyPhoto;
 
   return (
     <View style={s.root}>
@@ -280,7 +297,7 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
           <Text style={s.headerTitle}>Mix & Match</Text>
           <View style={s.headerBtns}>
             {count > 0 && (
-              <TouchableOpacity onPress={() => setOutfit({})} style={s.hBtn} hitSlop={8}>
+              <TouchableOpacity onPress={() => { setOutfit({}); setCompositeUri(null); }} style={s.hBtn} hitSlop={8}>
                 <X size={17} color="#6b7280" />
               </TouchableOpacity>
             )}
@@ -294,13 +311,29 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
 
         <ScrollView showsVerticalScrollIndicator={false} stickyHeaderIndices={[1]}>
 
-          {/* ── SECTION 1: Body photo with clothing overlays ── */}
+          {/* ── SECTION 1: Body photo / composite ── */}
           <View style={s.canvas}>
             <View style={[s.photoPanel, { height: PHOTO_H }]}>
-              <Image source={{ uri: bodyPhoto }} style={s.bodyPhoto} resizeMode="cover" />
+              <Image
+                source={{ uri: displayUri }}
+                style={s.bodyPhoto}
+                resizeMode="contain"
+              />
 
-              {/* Clothing overlaid on body */}
-              <ClothingOverlay outfit={outfit} photoH={PHOTO_H} />
+              {/* Spinner while backend composites */}
+              {tryingOn && (
+                <View style={s.tryOnOverlay}>
+                  <ActivityIndicator size="large" color="white" />
+                  <Text style={s.tryOnTxt}>Trying on…</Text>
+                </View>
+              )}
+
+              {/* Error hint */}
+              {tryOnError && !tryingOn && (
+                <View style={s.errorBanner}>
+                  <Text style={s.errorBannerTxt}>{tryOnError}</Text>
+                </View>
+              )}
 
               {/* Change photo button */}
               <TouchableOpacity
@@ -312,7 +345,6 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
                 <Text style={s.changeBtnTxt}>Change photo</Text>
               </TouchableOpacity>
 
-              {/* Empty state hint */}
               {count === 0 && (
                 <View style={s.emptyHint}>
                   <Sparkles size={14} color="white" />
@@ -320,8 +352,7 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
                 </View>
               )}
 
-              {/* Selected item count badge */}
-              {count > 0 && (
+              {count > 0 && !tryingOn && (
                 <View style={s.countBadge}>
                   <Text style={s.countBadgeTxt}>{count} piece{count !== 1 ? 's' : ''} on</Text>
                 </View>
@@ -369,11 +400,8 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
               <View style={s.emptyGrid}>
                 <Shirt size={36} color="#f8c0c8" />
                 <Text style={s.emptyGridTitle}>No {selectedCat} yet</Text>
-                <Text style={s.emptyGridSub}>Add items to your wardrobe first, then come back to mix & match them!</Text>
-                <TouchableOpacity
-                  onPress={() => onNavigate('scan')}
-                  activeOpacity={0.85}
-                >
+                <Text style={s.emptyGridSub}>Add items to your wardrobe first, then come back to mix & match!</Text>
+                <TouchableOpacity onPress={() => onNavigate('scan')} activeOpacity={0.85}>
                   <LinearGradient
                     colors={['#f8c0c8', '#a8d8ea']}
                     start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
@@ -438,18 +466,14 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
               <Text style={s.calBtnTxt}>Schedule</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => setShowSave(true)}
-              activeOpacity={0.85}
-              style={{ flex: 1 }}
-            >
+            <TouchableOpacity onPress={() => setShowSave(true)} activeOpacity={0.85} style={{ flex: 1 }}>
               <LinearGradient
                 colors={['#f8c0c8', '#a8d8ea']}
                 start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
                 style={s.saveBtn}
               >
                 <Save size={18} color="white" />
-                <Text style={s.saveBtnTxt}>Save Outfit  ·  {count} piece{count !== 1 ? 's' : ''}</Text>
+                <Text style={s.saveBtnTxt}>Save Look  ·  {count} piece{count !== 1 ? 's' : ''}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -457,13 +481,13 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
 
         <BottomNavigation currentPage="wardrobe" onNavigate={onNavigate} />
 
-        {/* ── Save modal ── */}
+        {/* ── Save outfit modal ── */}
         <Modal visible={showSave} transparent animationType="slide" statusBarTranslucent>
           <Pressable style={s.overlay} onPress={() => setShowSave(false)}>
             <Pressable style={s.sheet} onPress={() => {}}>
               <View style={s.handle} />
-              <Text style={s.sheetTitle}>Save Outfit ✨</Text>
-              <Text style={s.sheetSub}>Give this look a name</Text>
+              <Text style={s.sheetTitle}>Save This Look ✨</Text>
+              <Text style={s.sheetSub}>Give this outfit a name to remember it by</Text>
 
               <TextInput
                 value={outfitName}
@@ -483,11 +507,7 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
                 ))}
               </ScrollView>
 
-              <TouchableOpacity
-                onPress={handleSave}
-                disabled={!outfitName.trim() || saved}
-                activeOpacity={0.85}
-              >
+              <TouchableOpacity onPress={handleSave} disabled={!outfitName.trim() || saved} activeOpacity={0.85}>
                 <LinearGradient
                   colors={saved ? ['#10B981', '#10B981'] : outfitName.trim() ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
                   start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
@@ -495,7 +515,8 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
                 >
                   {saved
                     ? <><Check size={18} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>Saved!</Text></>
-                    : <Text style={[s.saveBtnTxt, !outfitName.trim() && { color: '#9ca3af' }]}>Save Outfit</Text>}
+                    : <Text style={[s.saveBtnTxt, !outfitName.trim() && { color: '#9ca3af' }]}>Save Outfit</Text>
+                  }
                 </LinearGradient>
               </TouchableOpacity>
             </Pressable>
@@ -508,7 +529,7 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
             <Pressable style={s.sheet} onPress={() => {}}>
               <View style={s.handle} />
               <Text style={s.sheetTitle}>Change Your Photo</Text>
-              <Text style={s.sheetSub}>Upload a new full-body photo from your gallery.</Text>
+              <Text style={s.sheetSub}>Choose a new full-body photo to try clothes on.</Text>
 
               <View style={s.currentPhotoRow}>
                 <Image source={{ uri: bodyPhoto }} style={s.currentPhotoThumb} resizeMode="cover" />
@@ -518,15 +539,22 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
                 </View>
               </View>
 
-              <TouchableOpacity onPress={changePhoto} activeOpacity={0.85}>
+              <TouchableOpacity onPress={() => changePhoto('camera')} activeOpacity={0.85} style={{ marginBottom: 12 }}>
                 <LinearGradient
                   colors={['#f8c0c8', '#a8d8ea']}
                   start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
                   style={s.saveBtn}
                 >
-                  <Upload size={20} color="white" />
-                  <Text style={s.saveBtnTxt}>Choose New Photo</Text>
+                  <Camera size={20} color="white" />
+                  <Text style={s.saveBtnTxt}>Take New Photo</Text>
                 </LinearGradient>
+              </TouchableOpacity>
+
+              <TouchableOpacity onPress={() => changePhoto('gallery')} activeOpacity={0.85}>
+                <View style={s.outlineBtn}>
+                  <Upload size={20} color="#a8d8ea" />
+                  <Text style={s.outlineBtnTxt}>Choose from Gallery</Text>
+                </View>
               </TouchableOpacity>
             </Pressable>
           </Pressable>
@@ -545,7 +573,7 @@ const u = StyleSheet.create({
     alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
   },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
-  scroll: { padding: 20, gap: 20, paddingBottom: 60 },
+  scroll: { padding: 20, gap: 16, paddingBottom: 60 },
   hero: { borderRadius: 24, padding: 28, alignItems: 'center', gap: 12 },
   heroAvatarRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 20, marginBottom: 8 },
   heroBigAvatar: {
@@ -571,7 +599,13 @@ const u = StyleSheet.create({
     gap: 10, borderRadius: 100, paddingVertical: 18,
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12, elevation: 8,
   },
+  uploadBtnOutline: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 10, borderRadius: 100, paddingVertical: 17,
+    borderWidth: 1.5, borderColor: '#f8c0c8', backgroundColor: 'white',
+  },
   uploadTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
+  uploadTxtOutline: { color: '#f8c0c8', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
   privacyTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
 });
 
@@ -588,13 +622,27 @@ const s = StyleSheet.create({
   headerBtns: { flexDirection: 'row', gap: 8 },
   hBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
 
-  // Canvas: full-width photo with overlay
   canvas: {
     margin: 14, borderRadius: 24, overflow: 'hidden',
     shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.12, shadowRadius: 12, elevation: 8,
+    backgroundColor: '#111',
   },
-  photoPanel: { position: 'relative', backgroundColor: '#e5e7eb' },
+  photoPanel: { position: 'relative' },
   bodyPhoto: { width: '100%', height: '100%' },
+
+  tryOnOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center', justifyContent: 'center', gap: 10,
+  },
+  tryOnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 14 },
+
+  errorBanner: {
+    position: 'absolute', top: 10, left: 10, right: 10,
+    backgroundColor: 'rgba(239,68,68,0.85)', borderRadius: 8,
+    paddingHorizontal: 12, paddingVertical: 6,
+  },
+  errorBannerTxt: { color: 'white', fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium', textAlign: 'center' },
 
   changeBtn: {
     position: 'absolute', bottom: 10, left: 10,
@@ -619,10 +667,8 @@ const s = StyleSheet.create({
   },
   countBadgeTxt: { fontSize: 11, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
 
-  // Category bar
   catBar: {
-    backgroundColor: 'white', borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
-    paddingVertical: 10,
+    backgroundColor: 'white', borderBottomWidth: 1, borderBottomColor: '#f3f4f6', paddingVertical: 10,
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 3,
   },
   catContent: { paddingHorizontal: 14, gap: 8, alignItems: 'center' },
@@ -645,7 +691,6 @@ const s = StyleSheet.create({
   catCountTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold', color: '#6b7280' },
   catCountTxtActive: { color: 'white' },
 
-  // Grid
   gridSection: { paddingHorizontal: 14, paddingTop: 14 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   garmentCard: {
@@ -679,22 +724,15 @@ const s = StyleSheet.create({
   garmentName: { fontSize: 10, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
   garmentNameSel: { fontFamily: 'PlusJakartaSans_700Bold', color: '#f8c0c8' },
 
-  // Empty grid state
-  emptyGrid: {
-    alignItems: 'center', paddingVertical: 40, paddingHorizontal: 20, gap: 12,
-  },
+  emptyGrid: { alignItems: 'center', paddingVertical: 40, paddingHorizontal: 20, gap: 12 },
   emptyGridTitle: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151' },
-  emptyGridSub: {
-    fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af',
-    textAlign: 'center', lineHeight: 20,
-  },
+  emptyGridSub: { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center', lineHeight: 20 },
   addItemsBtn: {
     paddingHorizontal: 24, paddingVertical: 13, borderRadius: 100, marginTop: 4,
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8, elevation: 5,
   },
   addItemsBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
 
-  // Bottom bar
   bottomBar: {
     position: 'absolute', bottom: 72, left: 0, right: 0,
     flexDirection: 'row', gap: 10,
@@ -715,7 +753,6 @@ const s = StyleSheet.create({
   },
   saveBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
 
-  // Modals
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 44 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },
@@ -730,10 +767,8 @@ const s = StyleSheet.create({
   previewRow: { gap: 10, marginBottom: 20 },
   previewCard: { width: 78, borderRadius: 12, overflow: 'hidden', backgroundColor: '#f3f4f6' },
   previewCardImg: { width: 78, height: 78 },
-  previewCardName: {
-    fontSize: 10, fontFamily: 'PlusJakartaSans_500Medium',
-    color: '#374151', padding: 6, textAlign: 'center',
-  },
+  previewCardName: { fontSize: 10, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', padding: 6, textAlign: 'center' },
+
   currentPhotoRow: {
     flexDirection: 'row', alignItems: 'center', gap: 14,
     backgroundColor: '#f9fafb', borderRadius: 14, padding: 14, marginBottom: 20,
@@ -741,4 +776,11 @@ const s = StyleSheet.create({
   currentPhotoThumb: { width: 54, height: 76, borderRadius: 10 },
   currentPhotoLabel: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
   currentPhotoHint: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 3 },
+
+  outlineBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, borderRadius: 100, paddingVertical: 16,
+    borderWidth: 1.5, borderColor: '#a8d8ea', backgroundColor: 'white',
+  },
+  outlineBtnTxt: { color: '#a8d8ea', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
 });

@@ -6,9 +6,9 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { API_BASE_URL } from '../services/api';
+import { API_BASE_URL, uploadClothingImage } from '../services/api';
 import { supabase } from '../services/supabase';
-import { CATEGORIES, SUB_CATEGORIES, COLORS, SEASONS, OCCASIONS } from '../constants/wardrobe';
+import { CATEGORIES, SUB_CATEGORIES, COLORS, OCCASIONS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
 const { width } = Dimensions.get('window');
@@ -32,10 +32,8 @@ async function _authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-async function uploadAndAnalyze(imageUri: string): Promise<{
-  processedImageBase64: string | null;
-  mimeType: string;
-  item: Partial<ClothingItem> & { pattern?: string };
+async function uploadAndAnalyzeBasic(imageUri: string): Promise<{
+  item: Partial<ClothingItem>;
   visibilityOk: boolean;
   visibilityMessage: string;
   qualityIssues: string[];
@@ -49,7 +47,7 @@ async function uploadAndAnalyze(imageUri: string): Promise<{
     name: 'clothing.jpg',
   } as any);
 
-  const res = await fetch(`${API_BASE_URL}/scan/upload-and-analyze`, {
+  const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, {
     method: 'POST',
     headers,
     body: formData,
@@ -62,8 +60,6 @@ async function uploadAndAnalyze(imageUri: string): Promise<{
 
   const data = await res.json();
   return {
-    processedImageBase64: data.processedImageBase64 ?? null,
-    mimeType: data.mimeType ?? 'image/png',
     item: data.item ?? {},
     visibilityOk: data.visibilityOk ?? true,
     visibilityMessage: data.visibilityMessage ?? '',
@@ -85,23 +81,21 @@ export function AddItemsPage({
   const [category, setCategory]   = useState(editItem?.category ?? '');
   const [subCategory, setSubCategory] = useState(editItem?.subCategory ?? '');
   const [selColors, setSelColors] = useState<string[]>(editItem?.colors ?? []);
-  const [selSeasons, setSelSeasons] = useState<string[]>(editItem?.seasons ?? []);
   const [selOccasions, setSelOccasions] = useState<string[]>(editItem?.occasions ?? []);
   const [notes, setNotes]         = useState(editItem?.notes ?? '');
   const [imageUri, setImageUri]   = useState(initialImageUri || editItem?.image || '');
-  // Processed (bg-removed) image stored as a data URI
-  const [processedImageUri, setProcessedImageUri] = useState<string>(
-    editItem?.image?.startsWith('data:') ? editItem.image : ''
-  );
   const [saved, setSaved]         = useState(false);
+  const [saving, setSaving]       = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [visibilityWarning, setVisibilityWarning] = useState<string | null>(null);
   const [qualityIssues, setQualityIssues] = useState<string[]>([]);
 
-  // Auto-analyze when a new raw image arrives
+  // Auto-analyze only for freshly picked local images
   useEffect(() => {
-    if (!imageUri || imageUri.startsWith('data:')) return;
+    if (!imageUri) return;
+    if (imageUri.startsWith('data:') || imageUri.startsWith('http')) return;
     runAnalysis(imageUri);
   }, [imageUri]);
 
@@ -112,15 +106,8 @@ export function AddItemsPage({
     setQualityIssues([]);
 
     try {
-      const result = await uploadAndAnalyze(uri);
+      const result = await uploadAndAnalyzeBasic(uri);
 
-      // Store bg-removed image
-      if (result.processedImageBase64) {
-        const dataUri = `data:${result.mimeType};base64,${result.processedImageBase64}`;
-        setProcessedImageUri(dataUri);
-      }
-
-      // Visibility warning — item not fully in frame
       if (!result.visibilityOk && result.visibilityMessage) {
         setVisibilityWarning(result.visibilityMessage);
       }
@@ -141,12 +128,6 @@ export function AddItemsPage({
         if (result.item.name && !name) setName(result.item.name);
         if (result.item.colors?.length) {
           setSelColors(result.item.colors.filter(c => COLORS.some(col => col.name === c)));
-        }
-        if (result.item.seasons?.length) {
-          setSelSeasons(result.item.seasons.filter(s => SEASONS.includes(s as any)));
-        }
-        if (result.item.occasions?.length) {
-          setSelOccasions(result.item.occasions.filter(o => OCCASIONS.includes(o as any)));
         }
         if (result.item.subCategory) {
           const validSub = SUB_CATEGORIES[detected]?.includes(result.item.subCategory);
@@ -170,7 +151,6 @@ export function AddItemsPage({
       }
       const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
       if (!res.canceled) {
-        setProcessedImageUri('');
         setImageUri(res.assets[0].uri);
       }
       return;
@@ -185,7 +165,6 @@ export function AddItemsPage({
           onPress: async () => {
             const res = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
             if (!res.canceled) {
-              setProcessedImageUri('');
               setImageUri(res.assets[0].uri);
             }
           },
@@ -195,7 +174,6 @@ export function AddItemsPage({
           onPress: async () => {
             const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
             if (!res.canceled) {
-              setProcessedImageUri('');
               setImageUri(res.assets[0].uri);
             }
           },
@@ -208,30 +186,42 @@ export function AddItemsPage({
   const toggle = (arr: string[], setArr: (v: string[]) => void, val: string) =>
     setArr(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
 
-  const displayImageUri = processedImageUri || imageUri;
+  const displayImageUri = imageUri;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!name.trim() || !category) return;
+    setSaving(true);
+    setSaveError(null);
 
-    const itemData = {
-      name: name.trim(),
-      category,
-      subCategory: subCategory || undefined,
-      image: processedImageUri || imageUri,
-      colors: selColors,
-      seasons: selSeasons,
-      occasions: selOccasions,
-      notes: notes.trim() || undefined,
-    };
+    try {
+      // Skip upload if already a remote URL (edit mode with unchanged image)
+      const imageUrl = imageUri && !imageUri.startsWith('http')
+        ? await uploadClothingImage(imageUri)
+        : imageUri;
 
-    if (isEdit && editItem && updateClothingItem) {
-      updateClothingItem({ ...editItem, ...itemData });
-    } else {
-      addClothingItem(itemData);
+      const itemData = {
+        name: name.trim(),
+        category,
+        subCategory: subCategory || undefined,
+        image: imageUrl,
+        colors: selColors,
+        occasions: selOccasions,
+        notes: notes.trim() || undefined,
+      };
+
+      if (isEdit && editItem && updateClothingItem) {
+        await updateClothingItem({ ...editItem, ...itemData });
+      } else {
+        await addClothingItem(itemData);
+      }
+
+      setSaved(true);
+      setTimeout(() => onNavigate('home'), 1200);
+    } catch (err: any) {
+      setSaveError(`Failed to save: ${err.message ?? 'Unknown error'}`);
+    } finally {
+      setSaving(false);
     }
-
-    setSaved(true);
-    setTimeout(() => onNavigate('home'), 1200);
   };
 
   const handleDelete = () => {
@@ -253,7 +243,7 @@ export function AddItemsPage({
     );
   };
 
-  const canSave = name.trim().length > 0 && category.length > 0;
+  const canSave = name.trim().length > 0 && category.length > 0 && !saving;
 
   return (
     <View style={s.root}>
@@ -320,7 +310,7 @@ export function AddItemsPage({
           {detecting && (
             <View style={s.detectBanner}>
               <ActivityIndicator size="small" color="#f8c0c8" />
-              <Text style={s.detectBannerTxt}>Removing background & detecting clothing…</Text>
+              <Text style={s.detectBannerTxt}>Analyzing clothing…</Text>
             </View>
           )}
           {!detecting && detectError && (
@@ -420,27 +410,6 @@ export function AddItemsPage({
             </View>
           </View>
 
-          {/* Seasons */}
-          <View style={s.section}>
-            <Text style={s.sectionLabel}>Season</Text>
-            <View style={s.chipRow}>
-              {SEASONS.map(ss => {
-                const active = selSeasons.includes(ss);
-                return (
-                  <TouchableOpacity key={ss} onPress={() => toggle(selSeasons, setSelSeasons, ss)} activeOpacity={0.8}>
-                    {active ? (
-                      <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.chip}>
-                        <Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{ss}</Text>
-                      </LinearGradient>
-                    ) : (
-                      <View style={s.chip}><Text style={s.chipTxt}>{ss}</Text></View>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-
           {/* Occasions */}
           <View style={s.section}>
             <Text style={s.sectionLabel}>Occasion</Text>
@@ -474,6 +443,14 @@ export function AddItemsPage({
             />
           </View>
 
+          {/* Save error */}
+          {saveError && (
+            <View style={[s.detectBanner, s.detectBannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <Text style={[s.detectBannerTxt, { color: '#ef4444' }]}>{saveError}</Text>
+            </View>
+          )}
+
           {/* Save button */}
           <TouchableOpacity onPress={handleSave} disabled={!canSave || saved} activeOpacity={0.85} style={{ marginBottom: 48 }}>
             <LinearGradient
@@ -481,7 +458,9 @@ export function AddItemsPage({
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
               style={s.saveBtn}
             >
-              {saved ? (
+              {saving ? (
+                <><ActivityIndicator size="small" color="white" /><Text style={s.saveBtnTxt}>Saving…</Text></>
+              ) : saved ? (
                 <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : 'Saved!'}</Text></>
               ) : (
                 <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>

@@ -1,9 +1,10 @@
 // src/services/api.ts
 import { supabase } from './supabase';
+import * as FileSystem from 'expo-file-system/legacy';
 
-export const API_BASE_URL = 'http://localhost:8000'; // Python backend
+export const API_BASE_URL = 'http://192.168.68.114:8000'; // Python backend
 
-// ── Auth header helper ──────────────────────────────────────
+// ── Auth header helpers ─────────────────────────────────────────
 async function authHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const userId = data.session?.user?.id || 'anonymous';
@@ -15,7 +16,17 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-// ── Base fetch ──────────────────────────────────────────────
+async function authHeadersNoContentType(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const userId = data.session?.user?.id || 'anonymous';
+  const token  = data.session?.access_token || '';
+  return {
+    'x-user-id': userId,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+// ── Base fetch ──────────────────────────────────────────────────
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = await authHeaders();
   const res = await fetch(`${API_BASE_URL}/${path}`, {
@@ -26,7 +37,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   return res.json();
 }
 
-// ── Types ────────────────────────────────────────────────────
+// ── Types ────────────────────────────────────────────────────────
 export interface ClothingItem {
   id: string; userId?: string; name: string; category: string;
   subCategory?: string; image: string; colors?: string[];
@@ -34,14 +45,31 @@ export interface ClothingItem {
   createdAt?: string;
 }
 
-export interface Outfit {
-  id: number; name: string; items: string[];
-  description: string; category: string;
+export interface SavedOutfit {
+  id: string; userId?: string; name: string;
+  itemIds: string[]; occasion?: string;
+  compositeImageUrl?: string; createdAt?: string;
 }
 
-export interface UserPreferences { styles: string[]; colors: string[]; }
+export interface ProfileStats {
+  wardrobeItems: number;
+  savedOutfits: number;
+  favourites: number;
+}
 
-// ── Wardrobe ─────────────────────────────────────────────────
+export interface TryOnResult {
+  compositeBase64: string;
+  mimeType: string;
+}
+
+export interface RecommendedOutfitTryOn {
+  id: string; name: string; occasion: string;
+  itemIds: string[];
+  pieces: { id: string; name: string; image: string }[];
+  compositeBase64: string; mimeType: string;
+}
+
+// ── Wardrobe ─────────────────────────────────────────────────────
 export const getWardrobeItems = () =>
   apiFetch<{ success: boolean; items: ClothingItem[] }>('wardrobe/items')
     .then(r => r.items);
@@ -59,101 +87,142 @@ export const updateWardrobeItem = (item: ClothingItem) =>
 export const deleteWardrobeItem = (id: string) =>
   apiFetch<{ success: boolean }>(`wardrobe/items/${id}`, { method: 'DELETE' });
 
-// ── Outfit recommendations ────────────────────────────────────
-export const getOutfitRecommendations = (
-  wardrobeItems: ClothingItem[],
-  preferences: UserPreferences,
-  occasion = 'casual',
-  weather = 'mild',
-) =>
-  apiFetch<{ success: boolean; outfits: Outfit[] }>('outfits/recommend', {
-    method: 'POST',
-    body: JSON.stringify({ wardrobeItems, preferences, occasion, weather }),
-  }).then(r => r.outfits);
+// ── Saved outfits ─────────────────────────────────────────────────
+export const getSavedOutfits = () =>
+  apiFetch<{ success: boolean; outfits: SavedOutfit[] }>('saved-outfits')
+    .then(r => r.outfits);
 
-// ── Scan / analyze ────────────────────────────────────────────
+export const saveOutfit = (data: { name: string; itemIds: string[]; occasion?: string; compositeImageUrl?: string }) =>
+  apiFetch<{ success: boolean; outfit: SavedOutfit }>('saved-outfits', {
+    method: 'POST', body: JSON.stringify(data),
+  }).then(r => r.outfit);
+
+export const deleteSavedOutfit = (id: string) =>
+  apiFetch<{ success: boolean }>(`saved-outfits/${id}`, { method: 'DELETE' });
+
+// ── Favourites ────────────────────────────────────────────────────
+export const getFavourites = () =>
+  apiFetch<{ success: boolean; favourites: SavedOutfit[] }>('saved-outfits/favourites')
+    .then(r => r.favourites);
+
+export const addFavourite = (data: { name: string; itemIds: string[]; occasion?: string; compositeImageUrl?: string }) =>
+  apiFetch<{ success: boolean; favourite: SavedOutfit }>('saved-outfits/favourites', {
+    method: 'POST', body: JSON.stringify(data),
+  }).then(r => r.favourite);
+
+export const deleteFavourite = (id: string) =>
+  apiFetch<{ success: boolean }>(`saved-outfits/favourites/${id}`, { method: 'DELETE' });
+
+// ── Profile stats ─────────────────────────────────────────────────
+export const getProfileStats = () =>
+  apiFetch<{ success: boolean } & ProfileStats>('user/profile-stats')
+    .then(({ success, ...stats }) => stats as ProfileStats);
+
+// ── Try-on: Mix & Match ───────────────────────────────────────────
+export async function mixAndMatch(bodyPhotoUri: string, itemIds: string[]): Promise<TryOnResult> {
+  const headers = await authHeadersNoContentType();
+  const form = new FormData();
+  (form as any).append('body_photo', { uri: bodyPhotoUri, type: 'image/jpeg', name: 'body.jpg' } as any);
+  (form as any).append('item_ids', JSON.stringify(itemIds));
+
+  const res = await fetch(`${API_BASE_URL}/tryon/mix-and-match`, {
+    method: 'POST', headers, body: form,
+  });
+  if (!res.ok) throw new Error(`Try-on failed: ${await res.text()}`);
+  const data = await res.json();
+  return { compositeBase64: data.compositeBase64, mimeType: data.mimeType };
+}
+
+// ── Try-on: Recommendations ───────────────────────────────────────
+export async function recommendTryOn(
+  bodyPhotoUri: string,
+  occasion: string = 'Casual',
+): Promise<RecommendedOutfitTryOn[]> {
+  const headers = await authHeadersNoContentType();
+  const form = new FormData();
+  (form as any).append('body_photo', { uri: bodyPhotoUri, type: 'image/jpeg', name: 'body.jpg' } as any);
+  (form as any).append('occasion', occasion);
+
+  const res = await fetch(`${API_BASE_URL}/tryon/recommend`, {
+    method: 'POST', headers, body: form,
+  });
+  if (!res.ok) throw new Error(`Recommendation try-on failed: ${await res.text()}`);
+  const data = await res.json();
+  return data.outfits ?? [];
+}
+
+// ── Scan / analyze ────────────────────────────────────────────────
 export const analyzeClothingImage = (params: { imageUrl?: string; imageBase64?: string }) =>
   apiFetch<{ success: boolean; item: Partial<ClothingItem> }>('scan/analyze', {
     method: 'POST', body: JSON.stringify(params),
   }).then(r => r.item);
 
-export interface ImageQuality {
-  ok: boolean;
-  issues: string[];
-  score: number;
-}
+// ── Image storage ─────────────────────────────────────────────────
+export async function uploadClothingImage(imageUri: string): Promise<string> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData.session?.user?.id ?? 'anonymous';
 
-export interface AnalyzedClothingItem extends Partial<ClothingItem> {
-  pattern?: string;
-  material?: string;
-  fit?: string;
-}
-
-export interface UploadAnalyzeResult {
-  success: boolean;
-  quality: ImageQuality;
-  processedImageBase64: string;
-  mimeType: string;
-  item: AnalyzedClothingItem;
-}
-
-async function authHeadersNoContentType(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  const userId = data.session?.user?.id || 'anonymous';
-  const token  = data.session?.access_token || '';
-  return {
-    'x-user-id': userId,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-/** Check photo quality before uploading */
-export async function checkImageQuality(file: File): Promise<ImageQuality> {
-  const headers = await authHeadersNoContentType();
-  const form = new FormData();
-  form.append('file', file);
-  const res = await fetch(`${API_BASE_URL}/scan/check-quality`, {
-    method: 'POST', headers, body: form,
+  // Read file as base64 via expo-file-system (works for file:// URIs on Android/iOS)
+  const base64 = await FileSystem.readAsStringAsync(imageUri, {
+    encoding: 'base64' as any,
   });
-  if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
-  const data = await res.json();
-  return data as ImageQuality;
+
+  const ext = imageUri.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+  const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+  const path = `${userId}/${Date.now()}.${ext}`;
+
+  // Decode base64 to Uint8Array for Supabase upload
+  const byteChars = atob(base64);
+  const byteArr = new Uint8Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+
+  const { error } = await supabase.storage
+    .from('wardrobe-images')
+    .upload(path, byteArr, { contentType: mime, upsert: false });
+
+  if (error) throw new Error(`Image upload failed: ${error.message}`);
+
+  const { data: urlData } = supabase.storage
+    .from('wardrobe-images')
+    .getPublicUrl(path);
+
+  return urlData.publicUrl;
 }
 
-/** Remove background from a clothing photo */
-export async function removeClothingBackground(file: File): Promise<{
-  imageBase64: string; mimeType: string; quality: ImageQuality;
-}> {
-  const headers = await authHeadersNoContentType();
-  const form = new FormData();
-  form.append('file', file);
-  const res = await fetch(`${API_BASE_URL}/scan/remove-bg`, {
-    method: 'POST', headers, body: form,
-  });
-  if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
-  return res.json();
+// ── Upload composite image to Supabase storage ────────────────────
+export async function uploadCompositeImage(base64: string, mimeType: string): Promise<string> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData.session?.user?.id ?? 'anonymous';
+
+  const byteChars = atob(base64);
+  const byteArr = new Uint8Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+  const blob = new Blob([byteArr], { type: mimeType });
+
+  const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+  const path = `${userId}/outfits/${Date.now()}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from('wardrobe-images')
+    .upload(path, blob, { contentType: mimeType, upsert: false });
+
+  if (error) throw new Error(`Composite upload failed: ${error.message}`);
+
+  const { data: urlData } = supabase.storage
+    .from('wardrobe-images')
+    .getPublicUrl(path);
+
+  return urlData.publicUrl;
 }
 
-/** Upload a photo, remove background and detect clothing attributes in one call */
-export async function uploadAndAnalyzeClothing(file: File): Promise<UploadAnalyzeResult> {
-  const headers = await authHeadersNoContentType();
-  const form = new FormData();
-  form.append('file', file);
-  const res = await fetch(`${API_BASE_URL}/scan/upload-and-analyze`, {
-    method: 'POST', headers, body: form,
-  });
-  if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
-  return res.json();
-}
-
-// ── Calendar ──────────────────────────────────────────────────
+// ── Calendar ──────────────────────────────────────────────────────
 export const scheduleOutfit = (event: { date: string; outfitName: string; outfitType: string; notes?: string }) =>
   apiFetch<{ success: boolean; event: any }>('calendar/schedule', {
     method: 'POST', body: JSON.stringify(event),
   }).then(r => r.event);
 
-// ── Preferences ───────────────────────────────────────────────
-export const saveUserPreferences = (prefs: UserPreferences) =>
+// ── Preferences ───────────────────────────────────────────────────
+export const saveUserPreferences = (prefs: { styles: string[]; colors: string[] }) =>
   apiFetch<{ success: boolean }>('user/preferences', {
     method: 'POST', body: JSON.stringify(prefs),
   });

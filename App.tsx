@@ -150,18 +150,13 @@ function AppInner() {
   const nav = (p: string, data?: any) => { setNavData(data ?? null); setPage(p); };
 
   const addItem = async (item: Omit<ClothingItem, 'id'>) => {
-    try {
-      const saved = await addWardrobeItem(item);
-      setItems(p => [saved, ...p]);
-    } catch {
-      // Optimistic fallback so UI doesn't freeze
-      setItems(p => [{ ...item, id: Date.now().toString() }, ...p]);
-    }
+    const saved = await addWardrobeItem(item);
+    setItems(p => [saved, ...p]);
   };
 
   const updateItem = async (u: ClothingItem) => {
+    await updateWardrobeItem(u);
     setItems(p => p.map(i => i.id === u.id ? u : i));
-    try { await updateWardrobeItem(u); } catch {}
   };
 
   const deleteItem = async (id: string) => {
@@ -203,7 +198,7 @@ function AppInner() {
     case 'calendar':
       return <CalendarPage onNavigate={nav} outfitToSchedule={navData} />;
     case 'profile':
-      return <ProfilePage onNavigate={nav} onLogout={handleLogout} />;
+      return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items} />;
     case 'scan':
       return <ScanPage onNavigate={nav} />;
     case 'add-items':

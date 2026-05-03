@@ -1,20 +1,41 @@
 -- Run this in your Supabase SQL editor to create the required tables.
 
 create table if not exists wardrobe_items (
-  id           text primary key,
-  "userId"     text not null,
-  name         text not null,
-  category     text not null,
+  id            text primary key,
+  "userId"      text not null,
+  name          text not null,
+  category      text not null,
   "subCategory" text,
-  image        text not null,
-  colors       text[],
-  seasons      text[],
-  occasions    text[],
-  notes        text,
-  "createdAt"  timestamptz default now()
+  image         text not null,
+  colors        text[],
+  seasons       text[],
+  occasions     text[],
+  notes         text,
+  "createdAt"   timestamptz default now()
 );
-
 create index if not exists wardrobe_items_user_idx on wardrobe_items ("userId");
+
+create table if not exists saved_outfits (
+  id                   text primary key,
+  "userId"             text not null,
+  name                 text not null,
+  "itemIds"            text[],
+  occasion             text,
+  "compositeImageUrl"  text,
+  "createdAt"          timestamptz default now()
+);
+create index if not exists saved_outfits_user_idx on saved_outfits ("userId");
+
+create table if not exists favourite_outfits (
+  id                   text primary key,
+  "userId"             text not null,
+  name                 text not null,
+  "itemIds"            text[],
+  occasion             text,
+  "compositeImageUrl"  text,
+  "createdAt"          timestamptz default now()
+);
+create index if not exists favourite_outfits_user_idx on favourite_outfits ("userId");
 
 create table if not exists calendar_events (
   id           text primary key,
@@ -25,7 +46,6 @@ create table if not exists calendar_events (
   notes        text,
   "createdAt"  timestamptz default now()
 );
-
 create index if not exists calendar_events_user_idx on calendar_events ("userId");
 
 create table if not exists user_preferences (

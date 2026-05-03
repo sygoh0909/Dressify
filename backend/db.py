@@ -5,12 +5,9 @@ Set these environment variables (copy .env.example → .env):
   SUPABASE_URL   = https://<project>.supabase.co
   SUPABASE_KEY   = <service_role or anon key>
 
-Run backend/schema.sql in the Supabase SQL editor to create the tables:
-  wardrobe_items, calendar_events, user_preferences
+Run backend/schema.sql in the Supabase SQL editor to create the tables.
 """
 import os
-from typing import Any
-
 from supabase import create_client, Client
 
 _client: Client | None = None
@@ -47,6 +44,50 @@ def delete_wardrobe_item(item_id: str, user_id: str) -> None:
     _db().table("wardrobe_items").delete().eq("id", item_id).eq("userId", user_id).execute()
 
 
+# ── Saved outfits ─────────────────────────────────────────────────────────────
+
+def save_outfit(outfit: dict) -> dict:
+    res = _db().table("saved_outfits").insert(outfit).execute()
+    return res.data[0] if res.data else outfit
+
+
+def get_saved_outfits(user_id: str) -> list[dict]:
+    res = (
+        _db().table("saved_outfits")
+        .select("*")
+        .eq("userId", user_id)
+        .order("createdAt", desc=True)
+        .execute()
+    )
+    return res.data or []
+
+
+def delete_saved_outfit(outfit_id: str, user_id: str) -> None:
+    _db().table("saved_outfits").delete().eq("id", outfit_id).eq("userId", user_id).execute()
+
+
+# ── Favourites (liked from recommendations) ───────────────────────────────────
+
+def save_favourite(fav: dict) -> dict:
+    res = _db().table("favourite_outfits").insert(fav).execute()
+    return res.data[0] if res.data else fav
+
+
+def get_favourites(user_id: str) -> list[dict]:
+    res = (
+        _db().table("favourite_outfits")
+        .select("*")
+        .eq("userId", user_id)
+        .order("createdAt", desc=True)
+        .execute()
+    )
+    return res.data or []
+
+
+def delete_favourite(fav_id: str, user_id: str) -> None:
+    _db().table("favourite_outfits").delete().eq("id", fav_id).eq("userId", user_id).execute()
+
+
 # ── Calendar ──────────────────────────────────────────────────────────────────
 
 def save_calendar_event(event: dict) -> dict:
@@ -58,3 +99,16 @@ def save_calendar_event(event: dict) -> dict:
 
 def save_user_preferences(user_id: str, prefs: dict) -> None:
     _db().table("user_preferences").upsert({"userId": user_id, **prefs}).execute()
+
+
+# ── Profile stats ─────────────────────────────────────────────────────────────
+
+def get_profile_stats(user_id: str) -> dict:
+    wardrobe_count = len(get_wardrobe_items(user_id))
+    saved_count    = len(get_saved_outfits(user_id))
+    fav_count      = len(get_favourites(user_id))
+    return {
+        "wardrobeItems": wardrobe_count,
+        "savedOutfits":  saved_count,
+        "favourites":    fav_count,
+    }
