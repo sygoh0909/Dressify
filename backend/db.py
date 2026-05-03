@@ -1,11 +1,11 @@
 """
 Database layer — backed by Supabase.
 
-Set these environment variables (or copy .env.example → .env):
+Set these environment variables (copy .env.example → .env):
   SUPABASE_URL   = https://<project>.supabase.co
   SUPABASE_KEY   = <service_role or anon key>
 
-Required Supabase tables (run the SQL in schema.sql to create them):
+Run backend/schema.sql in the Supabase SQL editor to create the tables:
   wardrobe_items, calendar_events, user_preferences
 """
 import os

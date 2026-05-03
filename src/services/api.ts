@@ -77,6 +77,75 @@ export const analyzeClothingImage = (params: { imageUrl?: string; imageBase64?: 
     method: 'POST', body: JSON.stringify(params),
   }).then(r => r.item);
 
+export interface ImageQuality {
+  ok: boolean;
+  issues: string[];
+  score: number;
+}
+
+export interface AnalyzedClothingItem extends Partial<ClothingItem> {
+  pattern?: string;
+  material?: string;
+  fit?: string;
+}
+
+export interface UploadAnalyzeResult {
+  success: boolean;
+  quality: ImageQuality;
+  processedImageBase64: string;
+  mimeType: string;
+  item: AnalyzedClothingItem;
+}
+
+async function authHeadersNoContentType(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const userId = data.session?.user?.id || 'anonymous';
+  const token  = data.session?.access_token || '';
+  return {
+    'x-user-id': userId,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+/** Check photo quality before uploading */
+export async function checkImageQuality(file: File): Promise<ImageQuality> {
+  const headers = await authHeadersNoContentType();
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API_BASE_URL}/scan/check-quality`, {
+    method: 'POST', headers, body: form,
+  });
+  if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  return data as ImageQuality;
+}
+
+/** Remove background from a clothing photo */
+export async function removeClothingBackground(file: File): Promise<{
+  imageBase64: string; mimeType: string; quality: ImageQuality;
+}> {
+  const headers = await authHeadersNoContentType();
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API_BASE_URL}/scan/remove-bg`, {
+    method: 'POST', headers, body: form,
+  });
+  if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+/** Upload a photo, remove background and detect clothing attributes in one call */
+export async function uploadAndAnalyzeClothing(file: File): Promise<UploadAnalyzeResult> {
+  const headers = await authHeadersNoContentType();
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API_BASE_URL}/scan/upload-and-analyze`, {
+    method: 'POST', headers, body: form,
+  });
+  if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
 // ── Calendar ──────────────────────────────────────────────────
 export const scheduleOutfit = (event: { date: string; outfitName: string; outfitType: string; notes?: string }) =>
   apiFetch<{ success: boolean; event: any }>('calendar/schedule', {

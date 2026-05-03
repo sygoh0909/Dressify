@@ -137,11 +137,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
           )}
         </View>
 
-        {/* ── Category filter pills ─────────────────────────────
-            FIX: Use a plain View + horizontal ScrollView, and make
-            sure each pill has explicit paddingVertical so Android
-            doesn't clip descenders. Also avoid relying on the
-            ScrollView's own height — let it wrap content.        */}
+        {/* Category filter pills */}
         <View style={s.catWrapper}>
           <ScrollView
             horizontal
@@ -425,28 +421,27 @@ const s = StyleSheet.create({
   searchIcon: { marginRight: 8 },
   searchInput: { flex: 1, paddingVertical: 12, fontSize: 15, color: '#111827', fontFamily: 'PlusJakartaSans_400Regular' },
 
-  // ── Pills fix ───────────────────────────────────────────────
-  // Wrap in a plain View with explicit height so Android never clips.
-  catWrapper: { height: 52, marginBottom: 4 },
+  catWrapper: { marginBottom: 6 },
   catContent: {
     paddingHorizontal: 16,
-    alignItems: 'center',        // vertically centres pills in the 52pt wrapper
+    paddingVertical: 8,
     gap: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   pill: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,          // enough vertical room for every font
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 100,
     backgroundColor: '#f3f4f6',
   },
   pillActive: {
     backgroundColor: '#f8c0c8',
     shadowColor: '#f8c0c8',
-    shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.45, shadowRadius: 6, elevation: 4,
+    shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6, elevation: 4,
   },
   pillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
   pillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
-  // ────────────────────────────────────────────────────────────
 
   countTxt: { fontSize: 13, color: '#6b7280', fontFamily: 'PlusJakartaSans_400Regular', paddingHorizontal: 16, paddingBottom: 8 },
 

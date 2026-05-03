@@ -7,11 +7,11 @@ interface BottomNavigationProps {
 }
 
 const NAV = [
-  { id: 'home', label: 'Home', Icon: Home },
+  { id: 'home',     label: 'Home',       Icon: Home },
   { id: 'wardrobe', label: 'Mix & Match', Icon: Shirt },
-  { id: 'outfits', label: 'Outfits', Icon: Sparkles },
-  { id: 'calendar', label: 'Calendar', Icon: Calendar },
-  { id: 'profile', label: 'Profile', Icon: User },
+  { id: 'outfits',  label: 'Outfits',    Icon: Sparkles },
+  { id: 'calendar', label: 'Calendar',   Icon: Calendar },
+  { id: 'profile',  label: 'Profile',    Icon: User },
 ];
 
 export function BottomNavigation({ currentPage, onNavigate }: BottomNavigationProps) {
@@ -37,8 +37,10 @@ const s = StyleSheet.create({
     backgroundColor: 'white',
     borderTopWidth: 1,
     borderTopColor: '#f3f4f6',
-    paddingBottom: Platform.OS === 'ios' ? 28 : 10,
     paddingTop: 10,
+    // iOS: SafeAreaView already handles the home-indicator inset above us.
+    // Android: add enough room to clear both gesture-nav bar and 3-button nav.
+    paddingBottom: Platform.OS === 'ios' ? 4 : 16,
     paddingHorizontal: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -3 },

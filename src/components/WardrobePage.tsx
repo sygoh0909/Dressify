@@ -297,7 +297,7 @@ export function WardrobePage({ onNavigate }: WardrobePageProps) {
                * that works well when the body photo is a full frontal shot.
                */}
 
-              {/* TOP clothing overlay */}
+              {/* TOP / DRESS clothing overlay */}
               {topItem && (
                 <View style={s.overlayTop} pointerEvents="none">
                   <Image
@@ -308,8 +308,8 @@ export function WardrobePage({ onNavigate }: WardrobePageProps) {
                 </View>
               )}
 
-              {/* BOTTOM clothing overlay */}
-              {bottomItem && (
+              {/* BOTTOM clothing overlay — hidden when a dress is selected */}
+              {bottomItem && !outfit.full && (
                 <View style={s.overlayBottom} pointerEvents="none">
                   <Image
                     source={{uri: bottomItem.image}}
@@ -330,7 +330,7 @@ export function WardrobePage({ onNavigate }: WardrobePageProps) {
                 </View>
               )}
 
-              {/* BAG — shown top-right corner */}
+              {/* BAG — shown to the right */}
               {bagItem && (
                 <View style={s.overlayBag} pointerEvents="none">
                   <Image
@@ -341,7 +341,7 @@ export function WardrobePage({ onNavigate }: WardrobePageProps) {
                 </View>
               )}
 
-              {/* ACC — shown top-left corner */}
+              {/* ACC — shown to the left */}
               {accItem && (
                 <View style={s.overlayAcc} pointerEvents="none">
                   <Image
@@ -445,6 +445,9 @@ export function WardrobePage({ onNavigate }: WardrobePageProps) {
                         <View style={s.selOverlay}>
                           <View style={s.selCheck}>
                             <Check size={13} color="white" strokeWidth={3} />
+                          </View>
+                          <View style={s.selBadge}>
+                            <Text style={s.selBadgeTxt}>WEARING</Text>
                           </View>
                         </View>
                       )}
@@ -638,56 +641,56 @@ const s = StyleSheet.create({
   bodyPhoto: { width:'100%', height:'100%' },
 
   // Clothing overlays — absolute positioned on top of body photo
-  // Each zone covers its body area at 88% opacity for a "wearing" effect
+  // Opacity is 1.0 so the selected garment is fully visible (especially for bg-removed PNGs)
   overlayTop: {
     position:'absolute',
-    top: '10%',          // chest area
-    left: '15%',
-    right: '15%',
-    height: '38%',       // covers torso
+    top: '8%',
+    left: '10%',
+    right: '10%',
+    height: '40%',
     alignItems:'center',
     justifyContent:'center',
   },
   overlayImgTop: {
     width:'100%', height:'100%',
-    opacity: 0.88,
+    opacity: 1,
   },
   overlayBottom: {
     position:'absolute',
-    top: '46%',          // waist down
-    left: '15%',
-    right: '15%',
-    height: '35%',
+    top: '46%',
+    left: '12%',
+    right: '12%',
+    height: '34%',
     alignItems:'center',
     justifyContent:'center',
   },
-  overlayImgBottom: { width:'100%', height:'100%', opacity:0.88 },
+  overlayImgBottom: { width:'100%', height:'100%', opacity:1 },
   overlayShoes: {
     position:'absolute',
-    bottom: '4%',
-    left: '20%',
-    right: '20%',
-    height: '15%',
+    bottom: '2%',
+    left: '18%',
+    right: '18%',
+    height: '16%',
     alignItems:'center',
     justifyContent:'center',
   },
-  overlayImgShoes: { width:'100%', height:'100%', opacity:0.88 },
+  overlayImgShoes: { width:'100%', height:'100%', opacity:1 },
   overlayBag: {
     position:'absolute',
-    top: '30%',
-    right: '2%',
-    width: '22%',
-    height: '22%',
+    top: '28%',
+    right: '1%',
+    width: '24%',
+    height: '24%',
   },
-  overlayImgBag: { width:'100%', height:'100%', opacity:0.9 },
+  overlayImgBag: { width:'100%', height:'100%', opacity:1 },
   overlayAcc: {
     position:'absolute',
-    top: '8%',
-    left: '4%',
-    width: '20%',
-    height: '16%',
+    top: '6%',
+    left: '2%',
+    width: '22%',
+    height: '18%',
   },
-  overlayImgAcc: { width:'100%', height:'100%', opacity:0.9 },
+  overlayImgAcc: { width:'100%', height:'100%', opacity:1 },
 
   changeBtn: {
     position:'absolute', top:10, right:10,
@@ -736,7 +739,7 @@ const s = StyleSheet.create({
   },
   catPillTxt: { fontSize:13, fontFamily:'PlusJakartaSans_500Medium', color:'#374151' },
   catPillTxtActive: { fontFamily:'PlusJakartaSans_700Bold', color:'white' },
-  catDot: { width:7, height:7, borderRadius:4, backgroundColor:'#10B981' },
+  catDot: { width:8, height:8, borderRadius:4, backgroundColor:'#10B981', marginRight:2 },
 
   // Grid
   gridSection: { paddingHorizontal:14, paddingTop:14 },
@@ -744,23 +747,32 @@ const s = StyleSheet.create({
   garmentCard: {
     width:CARD_W, backgroundColor:'white', borderRadius:16, overflow:'hidden',
     shadowColor:'#000', shadowOffset:{width:0,height:2}, shadowOpacity:0.07, shadowRadius:6, elevation:3,
-    borderWidth:2, borderColor:'transparent',
+    borderWidth:2.5, borderColor:'transparent',
   },
   garmentCardSel: {
     borderColor:'#f8c0c8',
-    shadowColor:'#f8c0c8', shadowOpacity:0.4, shadowRadius:8, elevation:6,
+    shadowColor:'#f8c0c8', shadowOpacity:0.5, shadowRadius:10, elevation:8,
+    transform:[{scale:1.03}],
   },
   garmentImgWrap: { aspectRatio:1, position:'relative' },
   garmentImg: { width:'100%', height:'100%' },
   selOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor:'rgba(248,192,200,0.25)',
+    backgroundColor:'rgba(248,192,200,0.18)',
     alignItems:'flex-end', justifyContent:'flex-start', padding:5,
   },
   selCheck: {
-    width:22, height:22, borderRadius:11, backgroundColor:'#f8c0c8',
+    width:26, height:26, borderRadius:13, backgroundColor:'#f8c0c8',
     alignItems:'center', justifyContent:'center',
+    shadowColor:'#f8c0c8', shadowOffset:{width:0,height:2}, shadowOpacity:0.5, shadowRadius:4, elevation:4,
   },
+  // "ON" badge that appears at the bottom of the selected card
+  selBadge: {
+    position:'absolute', bottom:0, left:0, right:0,
+    backgroundColor:'#f8c0c8',
+    paddingVertical:4, alignItems:'center', justifyContent:'center',
+  },
+  selBadgeTxt: { fontSize:10, fontFamily:'PlusJakartaSans_700Bold', color:'white', letterSpacing:1 },
   garmentFooter: { padding:7 },
   garmentName: { fontSize:10, fontFamily:'PlusJakartaSans_500Medium', color:'#374151' },
   garmentNameSel: { fontFamily:'PlusJakartaSans_700Bold', color:'#f8c0c8' },
