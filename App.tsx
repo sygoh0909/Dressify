@@ -17,6 +17,10 @@ import {
   hasSeenStylePrefs, markStylePrefsSeen,
   clearStylePrefsSeen, clearAllAppData,
 } from './src/services/storage';
+import {
+  getWardrobeItems, addWardrobeItem,
+  updateWardrobeItem, deleteWardrobeItem,
+} from './src/services/api';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { StylePreferencesScreen } from './src/components/StylePreferencesScreen';
 import { HomePage } from './src/components/HomePage';
@@ -33,16 +37,9 @@ export interface ClothingItem {
   id: string; name: string; category: string;
   subCategory?: string; image: string; colors?: string[];
   seasons?: string[]; occasions?: string[]; notes?: string;
+  userId?: string; createdAt?: string;
 }
 
-const SAMPLE_ITEMS: ClothingItem[] = [
-  { id:'1', name:'White Linen Blouse',  category:'Tops',    image:'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=400', colors:['White'],        seasons:['Spring','Summer'] },
-  { id:'2', name:'Blue Denim Jeans',    category:'Bottoms', image:'https://images.unsplash.com/photo-1542272604-787c3835535d?w=400', colors:['Blue'],         seasons:['All'] },
-  { id:'3', name:'Floral Summer Dress', category:'Dresses', image:'https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=400', colors:['Pink','White'], seasons:['Summer'] },
-  { id:'4', name:'Classic Sneakers',    category:'Shoes',   image:'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400', colors:['White'],        seasons:['Spring','Summer'] },
-  { id:'5', name:'Leather Jacket',      category:'Tops',    image:'https://images.unsplash.com/photo-1551028719-00167b16eac5?w=400', colors:['Black'],        seasons:['Autumn','Winter'] },
-  { id:'6', name:'Pink Handbag',        category:'Bags',    image:'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=400', colors:['Pink'],         seasons:['All'] },
-];
 
 // ─────────────────────────────────────────────────────────────
 function AppInner() {
@@ -52,9 +49,15 @@ function AppInner() {
   const [navData, setNavData]   = useState<any>(null);
   const [appReady, setAppReady] = useState(false);   // true once we've checked storage
   const [showPrefs, setShowPrefs] = useState(false);
-  const [items, setItems]       = useState<ClothingItem[]>(SAMPLE_ITEMS);
+  const [items, setItems]       = useState<ClothingItem[]>([]);
 
   const prevUserRef = useRef<typeof user>(null);
+
+  // ── Load wardrobe from DB whenever user is logged in ─────────
+  useEffect(() => {
+    if (!user) { setItems([]); return; }
+    getWardrobeItems().then(setItems).catch(() => {});
+  }, [user]);
 
   // ── On mount: restore session state from storage ─────────────
   useEffect(() => {
@@ -145,10 +148,26 @@ function AppInner() {
 
   // ── Navigation ────────────────────────────────────────────────
   const nav = (p: string, data?: any) => { setNavData(data ?? null); setPage(p); };
-  const updateItem = (u: ClothingItem) => setItems(p => p.map(i => i.id === u.id ? u : i));
-  const deleteItem = (id: string)      => setItems(p => p.filter(i => i.id !== id));
-  const addItem    = (item: Omit<ClothingItem,'id'>) =>
-    setItems(p => [{ ...item, id: Date.now().toString() }, ...p]);
+
+  const addItem = async (item: Omit<ClothingItem, 'id'>) => {
+    try {
+      const saved = await addWardrobeItem(item);
+      setItems(p => [saved, ...p]);
+    } catch {
+      // Optimistic fallback so UI doesn't freeze
+      setItems(p => [{ ...item, id: Date.now().toString() }, ...p]);
+    }
+  };
+
+  const updateItem = async (u: ClothingItem) => {
+    setItems(p => p.map(i => i.id === u.id ? u : i));
+    try { await updateWardrobeItem(u); } catch {}
+  };
+
+  const deleteItem = async (id: string) => {
+    setItems(p => p.filter(i => i.id !== id));
+    try { await deleteWardrobeItem(id); } catch {}
+  };
 
   // ── Loading states ────────────────────────────────────────────
   if (loading || !appReady) {
@@ -178,9 +197,9 @@ function AppInner() {
     case 'home':
       return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} />;
     case 'wardrobe':
-      return <WardrobePage onNavigate={nav} />;
+      return <WardrobePage onNavigate={nav} clothingItems={items} />;
     case 'outfits':
-      return <OutfitRecommendationsSwipe onNavigate={nav} />;
+      return <OutfitRecommendationsSwipe onNavigate={nav} clothingItems={items} />;
     case 'calendar':
       return <CalendarPage onNavigate={nav} outfitToSchedule={navData} />;
     case 'profile':
@@ -188,7 +207,16 @@ function AppInner() {
     case 'scan':
       return <ScanPage onNavigate={nav} />;
     case 'add-items':
-      return <AddItemsPage onNavigate={nav} addClothingItem={addItem} initialImageUri={navData?.imageUri} />;
+      return (
+        <AddItemsPage
+          onNavigate={nav}
+          addClothingItem={addItem}
+          updateClothingItem={updateItem}
+          deleteClothingItem={deleteItem}
+          initialImageUri={navData?.imageUri}
+          editItem={navData?.editItem}
+        />
+      );
     default:
       return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} />;
   }

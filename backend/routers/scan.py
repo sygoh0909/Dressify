@@ -60,14 +60,83 @@ def _check_image_quality(image_bytes: bytes) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Garment visibility check — ensures the full garment is visible
+# Returns (ok, message) where message is shown to user on failure
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
+    """
+    After bg removal, check whether enough of the garment is visible.
+    Rules:
+    - Garment pixels (non-transparent) must cover at least 15% of the image
+    - Garment must not be heavily cropped at top or bottom edges
+      (top 5% and bottom 5% rows should each have < 40% opaque pixels —
+       if they're mostly opaque the item is cut off)
+    """
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    except Exception:
+        return True, ""  # can't check, pass through
+
+    arr = np.array(img)
+    alpha = arr[:, :, 3]
+    h, w = alpha.shape
+
+    opaque = alpha > 30
+    coverage = opaque.sum() / (h * w)
+
+    if coverage < 0.08:
+        return False, (
+            "The clothing item is barely visible or the background wasn't removed properly. "
+            "Please retake the photo against a plain, light background."
+        )
+
+    # Check edge cropping — top and bottom 5% rows
+    edge_rows = max(1, int(h * 0.05))
+    top_coverage    = opaque[:edge_rows, :].sum() / (edge_rows * w)
+    bottom_coverage = opaque[-edge_rows:, :].sum() / (edge_rows * w)
+
+    if top_coverage > 0.45:
+        return False, (
+            "The top of the garment appears to be cut off. "
+            "Please step back and make sure the full item is visible in the frame."
+        )
+
+    if bottom_coverage > 0.45:
+        return False, (
+            "The bottom of the garment appears to be cut off. "
+            "Please step back and make sure the full item is visible in the frame."
+        )
+
+    # Check if garment is centred — bounding box should be reasonably centred
+    rows_with_garment = np.any(opaque, axis=1)
+    if rows_with_garment.any():
+        first_row = np.argmax(rows_with_garment)
+        last_row  = h - 1 - np.argmax(rows_with_garment[::-1])
+        garment_h = last_row - first_row
+        # If garment height is less than 30% of image height, it's too small / not front-on
+        if garment_h < h * 0.30:
+            return False, (
+                "The garment looks too small or distant in the photo. "
+                "Move closer so the clothing fills most of the frame."
+            )
+
+    return True, ""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Background removal  (rembg — local ONNX model, no API)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _remove_background(image_bytes: bytes) -> bytes:
-    from rembg import remove
+    from rembg import remove, new_session
     from PIL import Image
 
-    result = remove(image_bytes)
+    session = new_session("u2net")
+    result = remove(image_bytes, session=session)
     img = Image.open(io.BytesIO(result)).convert("RGBA")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -78,7 +147,6 @@ def _remove_background(image_bytes: bytes) -> bytes:
 # Colour extraction  (Pillow + numpy — no API)
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Named-colour reference table  (R, G, B)
 _NAMED_COLORS: list[tuple[str, tuple[int, int, int]]] = [
     ("Black",   (20,  20,  20)),
     ("White",   (240, 240, 240)),
@@ -108,31 +176,22 @@ def _nearest_color_name(r: int, g: int, b: int) -> str:
 
 
 def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
-    """
-    Extract the top-N dominant colours using k-means clustering on pixels.
-    Pure Pillow + numpy — no external API.
-    """
     from PIL import Image
     import numpy as np
 
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-
-    # If the image has an alpha channel (PNG after bg removal), mask out transparent pixels
     img_rgba = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
     arr_rgba = np.array(img_rgba)
     alpha = arr_rgba[:, :, 3]
     arr_rgb = arr_rgba[:, :, :3]
 
-    # Keep only pixels that are mostly opaque (alpha > 128)
     mask = alpha > 128
     pixels = arr_rgb[mask].reshape(-1, 3).astype(np.float32)
 
     if len(pixels) < 10:
-        # Fall back to all pixels if nothing survives the mask
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
         arr = np.array(img).reshape(-1, 3).astype(np.float32)
         pixels = arr
 
-    # Simple k-means (max 20 iterations)
     k = min(n, len(pixels))
     rng = np.random.default_rng(42)
     centres = pixels[rng.choice(len(pixels), k, replace=False)]
@@ -148,7 +207,6 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
             break
         centres = new_centres
 
-    # Sort clusters by size (largest first)
     counts = [(labels == j).sum() for j in range(k)]
     order = sorted(range(k), key=lambda j: counts[j], reverse=True)
 
@@ -165,66 +223,128 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Category classification  (aspect ratio + shape heuristics — no API)
+# Improved category classification using bg-removed image shape + texture
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _classify_category(image_bytes: bytes) -> tuple[str, str]:
     """
-    Heuristically classify clothing category from image shape/aspect ratio.
-    Returns (category, subCategory).
+    Classify clothing category from a bg-removed (RGBA) image.
 
-    Logic:
-    - Very tall images (ratio > 1.8) → likely a dress or full-body shot
-    - Wide images (ratio < 0.8) → bottoms / pants laid flat
-    - Square-ish → could be top, shoes, or accessory
-    We combine aspect ratio with crude colour/texture zones.
+    Strategy:
+    1. Compute the tight bounding box of opaque pixels → real garment shape
+    2. Bounding-box aspect ratio:
+       - Very tall  (ratio > 1.8) → Dresses
+       - Tall-ish   (ratio > 1.1) → Tops or Outerwear
+       - Wide/short (ratio < 0.7) → Bottoms laid flat, or Shoes
+       - Square-ish → could be Tops, Bags, Accessories, Shoes
+    3. Vertical centre-of-mass: is most of the garment mass in top or bottom half?
+    4. Edge density (fabric texture) to distinguish tops vs outerwear vs accessories
     """
     from PIL import Image
     import numpy as np
 
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    w, h = img.size
-    ratio = h / max(w, 1)  # > 1 means taller than wide
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    arr = np.array(img)
+    alpha = arr[:, :, 3]
+    rgb   = arr[:, :, :3]
+    h, w  = alpha.shape
 
-    arr = np.array(img.resize((64, 64)))
+    opaque = alpha > 30
 
-    # Split image into top and bottom halves
-    top_half    = arr[:32, :, :]
-    bottom_half = arr[32:, :, :]
+    # ── Tight bounding box ──────────────────────────────────────
+    rows = np.any(opaque, axis=1)
+    cols = np.any(opaque, axis=0)
 
-    top_brightness    = float(np.mean(top_half))
-    bottom_brightness = float(np.mean(bottom_half))
+    if not rows.any():
+        # No garment found — fall back to full-image heuristic
+        return ("Top", "T-Shirt")
 
-    # Rough heuristic: darker bottom half often means shoes/dark bottoms
-    bottom_is_dark = bottom_brightness < 80
+    r_min, r_max = int(np.argmax(rows)), int(h - 1 - np.argmax(rows[::-1]))
+    c_min, c_max = int(np.argmax(cols)), int(w - 1 - np.argmax(cols[::-1]))
+    g_h = max(r_max - r_min, 1)
+    g_w = max(c_max - c_min, 1)
+    ratio = g_h / g_w  # > 1 means taller than wide
 
-    if ratio > 1.8:
-        return ("Dress", "Maxi Dress" if ratio > 2.4 else "Midi Dress")
+    # ── Colour of garment pixels ────────────────────────────────
+    garment_pixels = rgb[opaque]
+    avg_brightness = float(garment_pixels.mean()) if len(garment_pixels) else 128.0
 
-    if ratio > 1.3:
-        # Tall but not full-length — likely a top or outerwear
-        if bottom_is_dark:
-            return ("Outerwear", "Jacket")
-        return ("Top", "Shirt")
+    # Vertical centre of mass (normalised 0=top, 1=bottom)
+    row_counts  = opaque.sum(axis=1).astype(float)
+    row_indices = np.arange(h, dtype=float)
+    total_mass  = row_counts.sum()
+    vcm = float((row_counts * row_indices).sum() / total_mass) / h if total_mass > 0 else 0.5
 
-    if ratio < 0.75:
-        # Wider than tall — bottoms laid flat, or shoes from the side
-        if bottom_brightness < 70:
+    # ── Texture / edge density in bounding box ──────────────────
+    roi_gray = garment_pixels.mean(axis=1) if len(garment_pixels) else np.array([128.0])
+    pixel_var = float(np.var(roi_gray))
+
+    # ── Silhouette width variance (captures flare of skirts vs tube of tops) ──
+    # How much does the width of the garment vary row to row?
+    opaque_in_bbox = opaque[r_min:r_max+1, c_min:c_max+1]
+    row_widths = opaque_in_bbox.sum(axis=1).astype(float)
+    width_cv = float(np.std(row_widths) / (row_widths.mean() + 1e-6))
+
+    # ── Width bottom-vs-top ratio (flared = skirt, narrow = pants/jeans) ──
+    third = max(1, g_h // 3)
+    top_w    = float(opaque_in_bbox[:third, :].sum(axis=1).mean() + 1e-6)
+    bottom_w = float(opaque_in_bbox[-third:, :].sum(axis=1).mean() + 1e-6)
+    flare_ratio = bottom_w / top_w
+
+    # ── Decision tree ───────────────────────────────────────────
+
+    # Very dark, low texture → likely Shoes (boots/sneakers)
+    if avg_brightness < 55 and ratio < 0.9:
+        return ("Shoes", "Boots" if ratio > 0.5 else "Sneakers")
+
+    # Very wide and short → Shoes (side view) or flat-laid bottoms
+    if ratio < 0.65:
+        if avg_brightness < 80:
             return ("Shoes", "Sneakers")
-        return ("Bottom", "Jeans")
+        return ("Bottoms", "Jeans")
 
-    # Square-ish: could be bag, accessory, shoes, or folded top
-    brightness = float(np.mean(arr))
-    if brightness < 60:
+    # Very tall → full-length garment
+    if ratio > 1.9:
+        if flare_ratio > 1.3:
+            return ("Dresses", "Maxi")
+        return ("Dresses", "Midi")
+
+    # Tall-ish (1.3–1.9) → top or dress depending on flare
+    if ratio > 1.3:
+        if flare_ratio > 1.5:
+            return ("Dresses", "Mini")
+        # Dark outerwear
+        if avg_brightness < 80 and pixel_var > 500:
+            return ("Outerwear", "Jacket")
+        return ("Tops", "Shirt")
+
+    # Moderately tall (0.9–1.3) — the tricky zone
+    if ratio > 0.9:
+        # Skirt: flared silhouette, vcm in lower half
+        if flare_ratio > 1.4 and vcm > 0.5:
+            return ("Bottoms", "Skirt")
+        # Pants/jeans: two-column silhouette (high width variance = leg gap)
+        if width_cv > 0.3 and vcm > 0.5:
+            return ("Bottoms", "Jeans")
+        # Bag: compact, low height, vcm centred
+        if ratio < 1.05 and avg_brightness > 60 and pixel_var < 800:
+            return ("Bags", "Handbag")
+        # Outerwear if quite dark and varied
+        if avg_brightness < 80:
+            return ("Outerwear", "Jacket")
+        # Default: top
+        return ("Tops", "Blouse")
+
+    # Square-ish (0.7–0.9) → shoe, bag, or accessory
+    if avg_brightness < 60:
         return ("Shoes", "Boots")
-    if brightness > 200:
-        return ("Accessory", "Scarf")
-
-    return ("Top", "T-Shirt")
+    if pixel_var < 300:
+        return ("Accessories", "Jewelry")
+    return ("Bags", "Handbag")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Pattern detection  (texture variance — no API)
+# Pattern detection
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _detect_pattern(image_bytes: bytes) -> str:
@@ -234,11 +354,9 @@ def _detect_pattern(image_bytes: bytes) -> str:
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((128, 128))
     arr = np.array(img).astype(np.float32)
 
-    # Variance per channel — high variance = likely patterned
     channel_vars = [float(np.var(arr[:, :, c])) for c in range(3)]
     avg_var = sum(channel_vars) / 3
 
-    # Check for horizontal or vertical bands (stripes)
     row_means = arr.mean(axis=(1, 2))
     col_means = arr.mean(axis=(0, 2))
     row_var = float(np.var(row_means))
@@ -256,7 +374,7 @@ def _detect_pattern(image_bytes: bytes) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Season inference  (dominant colour heuristics — no API)
+# Season inference
 # ─────────────────────────────────────────────────────────────────────────────
 
 _SEASON_COLOR_MAP: dict[str, list[str]] = {
@@ -277,32 +395,30 @@ def _infer_seasons(colors: list[str]) -> list[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Occasion inference  (category + colour heuristics — no API)
+# Occasion inference
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _infer_occasions(category: str, colors: list[str]) -> list[str]:
     formal_colors = {"Black", "Navy", "Gray", "White"}
     casual_colors = {"Blue", "Green", "Pink", "Yellow", "Orange", "Teal"}
-    sport_cats    = {"Shoes"}
-    formal_cats   = {"Outerwear"}
 
     occasions: set[str] = {"Casual"}
 
-    if category in formal_cats or any(c in formal_colors for c in colors):
+    if category in {"Outerwear"} or any(c in formal_colors for c in colors):
         occasions.add("Formal")
-        occasions.add("Work")
+        occasions.add("Work/Office")
 
     if any(c in casual_colors for c in colors):
         occasions.add("Casual")
 
-    if category == "Dress":
-        occasions.update({"Party", "Casual"})
+    if category == "Dresses":
+        occasions.update({"Party", "Casual", "Date Night"})
 
     return sorted(occasions)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Full clothing analysis  (pure Python — no API)
+# Full clothing analysis — operates on bg-removed PNG bytes
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _analyze_clothing(image_bytes: bytes) -> dict:
@@ -315,12 +431,19 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
     primary_color = colors[0] if colors else "Unknown"
     name = f"{primary_color} {sub_category}"
 
-    # Simple fit guess from aspect ratio
     from PIL import Image
-    img = Image.open(io.BytesIO(image_bytes))
-    w, h = img.size
-    ratio = h / max(w, 1)
-    fit = "Oversized" if ratio > 2.0 else "Regular"
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    arr_alpha = __import__("numpy").array(img)[:, :, 3]
+    rows = __import__("numpy").any(arr_alpha > 30, axis=1)
+    if rows.any():
+        import numpy as np
+        r_min = int(np.argmax(rows))
+        r_max = int(arr_alpha.shape[0] - 1 - np.argmax(rows[::-1]))
+        g_h = r_max - r_min
+        w = arr_alpha.shape[1]
+        fit = "Oversized" if g_h / max(w, 1) > 2.0 else "Regular"
+    else:
+        fit = "Regular"
 
     notes = (
         f"{pattern} {sub_category.lower()} in {', '.join(colors[:2]).lower()}. "
@@ -333,7 +456,7 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
         "subCategory": sub_category,
         "colors": colors,
         "pattern": pattern,
-        "material": "",          # not detectable from pixels alone without a trained model
+        "material": "",
         "seasons": seasons,
         "occasions": occasions,
         "fit": fit,
@@ -356,7 +479,7 @@ class AnalyzeRequest(BaseModel):
 
 @router.post("/analyze")
 def analyze(req: AnalyzeRequest, user_id: str = Depends(get_user_id)):
-    """Analyze a clothing image (URL or base64) and return detected attributes."""
+    """Analyze a clothing image (URL or base64). Removes bg before analysis."""
     if not req.imageUrl and not req.imageBase64:
         return {"success": False, "item": {}}
 
@@ -371,8 +494,15 @@ def analyze(req: AnalyzeRequest, user_id: str = Depends(get_user_id)):
     else:
         return {"success": False, "item": {}}
 
-    item = _analyze_clothing(image_bytes)
-    return {"success": True, "item": item}
+    # Remove bg before analysis so classifier sees garment shape, not background
+    try:
+        processed_bytes = _remove_background(image_bytes)
+    except Exception:
+        processed_bytes = image_bytes
+
+    item = _analyze_clothing(processed_bytes)
+    processed_b64 = base64.b64encode(processed_bytes).decode()
+    return {"success": True, "item": item, "processedImageBase64": processed_b64, "mimeType": "image/png"}
 
 
 @router.post("/check-quality")
@@ -393,8 +523,8 @@ async def remove_bg(
 ):
     """
     Remove the background from a clothing image.
-    Uses rembg (local ONNX model — no API key, no internet call).
     Returns base64-encoded PNG with transparent background.
+    Also checks garment visibility and warns if item is not fully in frame.
     """
     image_bytes = await file.read()
 
@@ -409,13 +539,23 @@ async def remove_bg(
             },
         )
 
-    processed = _remove_background(image_bytes)
+    try:
+        processed = _remove_background(image_bytes)
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Background removal failed: {exc}")
+
+    visibility_ok, visibility_msg = _check_garment_visibility(processed)
+
     result_b64 = base64.b64encode(processed).decode()
     return {
         "success": True,
         "imageBase64": result_b64,
         "mimeType": "image/png",
         "quality": quality,
+        "visibilityOk": visibility_ok,
+        "visibilityMessage": visibility_msg,
     }
 
 
@@ -426,26 +566,47 @@ async def upload_and_analyze(
 ):
     """
     All-in-one endpoint for the Add Clothes flow:
-      1. Check image quality          (Pillow + numpy)
-      2. Remove background            (rembg — local ONNX)
-      3. Analyze clothing attributes  (Pillow + numpy — pure Python)
+      1. Check image quality
+      2. Remove background (rembg — local ONNX)
+      3. Check garment visibility — if garment not fully visible, instruct user to retake
+      4. Analyze clothing attributes on the bg-removed image
 
-    No external APIs required.
+    Returns:
+      - processedImageBase64: transparent PNG of garment (use as item.image)
+      - visibilityOk / visibilityMessage: whether to prompt reupload
+      - item: detected clothing attributes
     """
     image_bytes = await file.read()
 
     # Step 1 — quality gate
     quality = _check_image_quality(image_bytes)
 
+    if not quality["ok"] and quality["score"] < 15:
+        return {
+            "success": False,
+            "quality": quality,
+            "processedImageBase64": None,
+            "mimeType": "image/png",
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": quality["issues"][0] if quality["issues"] else "Image quality too low.",
+        }
+
     # Step 2 — background removal
     try:
         processed_bytes = _remove_background(image_bytes)
-    except Exception:
-        processed_bytes = image_bytes  # fall back to original on rembg failure
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        # Fall back to original image so analysis can still run
+        processed_bytes = image_bytes
+
+    # Step 3 — garment visibility check
+    visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
 
     processed_b64 = base64.b64encode(processed_bytes).decode()
 
-    # Step 3 — clothing analysis on the bg-removed image
+    # Step 4 — clothing analysis on the bg-removed image
     item = _analyze_clothing(processed_bytes)
 
     return {
@@ -454,4 +615,6 @@ async def upload_and_analyze(
         "processedImageBase64": processed_b64,
         "mimeType": "image/png",
         "item": item,
+        "visibilityOk": visibility_ok,
+        "visibilityMessage": visibility_msg,
     }

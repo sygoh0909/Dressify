@@ -378,7 +378,10 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                             </View>
                           )}
 
-                          <TouchableOpacity onPress={() => setEditing(true)} activeOpacity={0.85} style={{ marginTop: 20 }}>
+                          <TouchableOpacity
+                            onPress={() => { closeDetail(); onNavigate('add-items', { editItem: selected }); }}
+                            activeOpacity={0.85} style={{ marginTop: 20 }}
+                          >
                             <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.actionBtn}>
                               <Edit2 size={18} color="white" />
                               <Text style={s.actionTxt}>Edit Item</Text>

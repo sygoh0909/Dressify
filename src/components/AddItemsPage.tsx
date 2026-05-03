@@ -1,72 +1,256 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, Image, SafeAreaView, Dimensions,
+  TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowLeft, Check, Sparkles } from 'lucide-react-native';
+import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { API_BASE_URL } from '../services/api';
+import { supabase } from '../services/supabase';
+import { CATEGORIES, SUB_CATEGORIES, COLORS, SEASONS, OCCASIONS } from '../constants/wardrobe';
+import type { ClothingItem } from '../../App';
 
 const { width } = Dimensions.get('window');
 
 interface AddItemsPageProps {
   onNavigate: (page: string, data?: any) => void;
-  addClothingItem: (item: {
-    name: string; category: string; subCategory?: string;
-    image: string; colors?: string[]; seasons?: string[];
-    occasions?: string[]; notes?: string;
-  }) => void;
+  addClothingItem: (item: Omit<ClothingItem, 'id'>) => void;
+  updateClothingItem?: (item: ClothingItem) => void;
+  deleteClothingItem?: (id: string) => void;
   initialImageUri?: string;
+  editItem?: ClothingItem;
 }
 
-const CATEGORIES = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessories', 'Bags'];
-const SUB: Record<string, string[]> = {
-  Tops: ['T-Shirt', 'Blouse', 'Sweater', 'Tank Top', 'Shirt', 'Hoodie', 'Cardigan'],
-  Bottoms: ['Jeans', 'Trousers', 'Skirt', 'Shorts', 'Leggings', 'Joggers'],
-  Dresses: ['Maxi', 'Mini', 'Midi', 'Cocktail', 'Evening', 'Casual'],
-  Outerwear: ['Jacket', 'Coat', 'Blazer', 'Vest', 'Parka', 'Trench'],
-  Shoes: ['Sneakers', 'Heels', 'Flats', 'Boots', 'Sandals', 'Loafers'],
-  Accessories: ['Jewelry', 'Scarf', 'Hat', 'Belt', 'Sunglasses', 'Watch'],
-  Bags: ['Handbag', 'Backpack', 'Tote', 'Clutch', 'Crossbody', 'Shoulder Bag'],
-};
-const COLORS = [
-  { name: 'Black', value: '#000000' }, { name: 'White', value: '#FFFFFF' },
-  { name: 'Gray', value: '#9CA3AF' }, { name: 'Beige', value: '#D4C5B9' },
-  { name: 'Brown', value: '#92705A' }, { name: 'Pink', value: '#f8c0c8' },
-  { name: 'Red', value: '#EF4444' }, { name: 'Orange', value: '#F97316' },
-  { name: 'Yellow', value: '#FBBF24' }, { name: 'Green', value: '#10B981' },
-  { name: 'Blue', value: '#3B82F6' }, { name: 'Navy', value: '#1E3A8A' },
-  { name: 'Purple', value: '#A855F7' }, { name: 'Lavender', value: '#C4B5FD' },
-];
-const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
-const OCCASIONS = [
-  'Work/Office', 'Casual', 'Date Night', 'Party', 'Formal',
-  'Workout', 'Beach/Pool', 'Travel', 'Weekend', 'Brunch', 'Evening Out', 'Outdoor',
-];
+async function _authHeaders(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const userId = data.session?.user?.id || 'anonymous';
+  const token  = data.session?.access_token || '';
+  return {
+    'x-user-id': userId,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
-export function AddItemsPage({ onNavigate, addClothingItem, initialImageUri }: AddItemsPageProps) {
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [subCategory, setSubCategory] = useState('');
-  const [selColors, setSelColors] = useState<string[]>([]);
-  const [selSeasons, setSelSeasons] = useState<string[]>([]);
-  const [selOccasions, setSelOccasions] = useState<string[]>([]);
-  const [notes, setNotes] = useState('');
-  const [imageUri] = useState(initialImageUri || '');
-  const [saved, setSaved] = useState(false);
+async function uploadAndAnalyze(imageUri: string): Promise<{
+  processedImageBase64: string | null;
+  mimeType: string;
+  item: Partial<ClothingItem> & { pattern?: string };
+  visibilityOk: boolean;
+  visibilityMessage: string;
+  qualityIssues: string[];
+}> {
+  const headers = await _authHeaders();
+
+  const formData = new FormData();
+  (formData as any).append('file', {
+    uri: imageUri,
+    type: 'image/jpeg',
+    name: 'clothing.jpg',
+  } as any);
+
+  const res = await fetch(`${API_BASE_URL}/scan/upload-and-analyze`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Upload failed: ${text}`);
+  }
+
+  const data = await res.json();
+  return {
+    processedImageBase64: data.processedImageBase64 ?? null,
+    mimeType: data.mimeType ?? 'image/png',
+    item: data.item ?? {},
+    visibilityOk: data.visibilityOk ?? true,
+    visibilityMessage: data.visibilityMessage ?? '',
+    qualityIssues: data.quality?.issues ?? [],
+  };
+}
+
+export function AddItemsPage({
+  onNavigate,
+  addClothingItem,
+  updateClothingItem,
+  deleteClothingItem,
+  initialImageUri,
+  editItem,
+}: AddItemsPageProps) {
+  const isEdit = !!editItem;
+
+  const [name, setName]           = useState(editItem?.name ?? '');
+  const [category, setCategory]   = useState(editItem?.category ?? '');
+  const [subCategory, setSubCategory] = useState(editItem?.subCategory ?? '');
+  const [selColors, setSelColors] = useState<string[]>(editItem?.colors ?? []);
+  const [selSeasons, setSelSeasons] = useState<string[]>(editItem?.seasons ?? []);
+  const [selOccasions, setSelOccasions] = useState<string[]>(editItem?.occasions ?? []);
+  const [notes, setNotes]         = useState(editItem?.notes ?? '');
+  const [imageUri, setImageUri]   = useState(initialImageUri || editItem?.image || '');
+  // Processed (bg-removed) image stored as a data URI
+  const [processedImageUri, setProcessedImageUri] = useState<string>(
+    editItem?.image?.startsWith('data:') ? editItem.image : ''
+  );
+  const [saved, setSaved]         = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [detectError, setDetectError] = useState<string | null>(null);
+  const [visibilityWarning, setVisibilityWarning] = useState<string | null>(null);
+  const [qualityIssues, setQualityIssues] = useState<string[]>([]);
+
+  // Auto-analyze when a new raw image arrives
+  useEffect(() => {
+    if (!imageUri || imageUri.startsWith('data:')) return;
+    runAnalysis(imageUri);
+  }, [imageUri]);
+
+  const runAnalysis = async (uri: string) => {
+    setDetecting(true);
+    setDetectError(null);
+    setVisibilityWarning(null);
+    setQualityIssues([]);
+
+    try {
+      const result = await uploadAndAnalyze(uri);
+
+      // Store bg-removed image
+      if (result.processedImageBase64) {
+        const dataUri = `data:${result.mimeType};base64,${result.processedImageBase64}`;
+        setProcessedImageUri(dataUri);
+      }
+
+      // Visibility warning — item not fully in frame
+      if (!result.visibilityOk && result.visibilityMessage) {
+        setVisibilityWarning(result.visibilityMessage);
+      }
+
+      if (result.qualityIssues.length > 0) {
+        setQualityIssues(result.qualityIssues);
+      }
+
+      const detected = result.item.category
+        ? CATEGORIES.find(c => c.toLowerCase() === result.item.category!.toLowerCase())
+        : undefined;
+
+      if (!detected) {
+        setDetectError("Couldn't detect clothing category. Please select one manually.");
+      } else {
+        setCategory(detected);
+        setDetectError(null);
+        if (result.item.name && !name) setName(result.item.name);
+        if (result.item.colors?.length) {
+          setSelColors(result.item.colors.filter(c => COLORS.some(col => col.name === c)));
+        }
+        if (result.item.seasons?.length) {
+          setSelSeasons(result.item.seasons.filter(s => SEASONS.includes(s as any)));
+        }
+        if (result.item.occasions?.length) {
+          setSelOccasions(result.item.occasions.filter(o => OCCASIONS.includes(o as any)));
+        }
+        if (result.item.subCategory) {
+          const validSub = SUB_CATEGORIES[detected]?.includes(result.item.subCategory);
+          if (validSub) setSubCategory(result.item.subCategory);
+        }
+      }
+    } catch (err: any) {
+      setDetectError(`Couldn't analyze the photo: ${err.message ?? 'Unknown error'}. Please select a category manually.`);
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  const handleRetakePhoto = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      const { status: galStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (galStatus !== 'granted') {
+        Alert.alert('Permission needed', 'Please allow camera or photo library access.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+      if (!res.canceled) {
+        setProcessedImageUri('');
+        setImageUri(res.assets[0].uri);
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Update Photo',
+      'Choose how to add the new photo',
+      [
+        {
+          text: 'Take Photo',
+          onPress: async () => {
+            const res = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+            if (!res.canceled) {
+              setProcessedImageUri('');
+              setImageUri(res.assets[0].uri);
+            }
+          },
+        },
+        {
+          text: 'Choose from Gallery',
+          onPress: async () => {
+            const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+            if (!res.canceled) {
+              setProcessedImageUri('');
+              setImageUri(res.assets[0].uri);
+            }
+          },
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  };
 
   const toggle = (arr: string[], setArr: (v: string[]) => void, val: string) =>
     setArr(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
 
+  const displayImageUri = processedImageUri || imageUri;
+
   const handleSave = () => {
     if (!name.trim() || !category) return;
-    addClothingItem({
-      name: name.trim(), category, subCategory: subCategory || undefined,
-      image: imageUri || 'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=400',
-      colors: selColors, seasons: selSeasons, occasions: selOccasions,
+
+    const itemData = {
+      name: name.trim(),
+      category,
+      subCategory: subCategory || undefined,
+      image: processedImageUri || imageUri,
+      colors: selColors,
+      seasons: selSeasons,
+      occasions: selOccasions,
       notes: notes.trim() || undefined,
-    });
+    };
+
+    if (isEdit && editItem && updateClothingItem) {
+      updateClothingItem({ ...editItem, ...itemData });
+    } else {
+      addClothingItem(itemData);
+    }
+
     setSaved(true);
     setTimeout(() => onNavigate('home'), 1200);
+  };
+
+  const handleDelete = () => {
+    if (!editItem || !deleteClothingItem) return;
+    Alert.alert(
+      'Delete Item',
+      `Remove "${editItem.name}" from your wardrobe?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            deleteClothingItem(editItem.id);
+            onNavigate('home');
+          },
+        },
+      ],
+    );
   };
 
   const canSave = name.trim().length > 0 && category.length > 0;
@@ -80,16 +264,26 @@ export function AddItemsPage({ onNavigate, addClothingItem, initialImageUri }: A
           <TouchableOpacity onPress={() => onNavigate('home')} style={s.backBtn} hitSlop={8}>
             <ArrowLeft size={24} color="#374151" />
           </TouchableOpacity>
-          <Text style={s.headerTitle}>Add Item</Text>
-          <View style={{ width: 40 }} />
+          <Text style={s.headerTitle}>{isEdit ? 'Edit Item' : 'Add Item'}</Text>
+          {isEdit && deleteClothingItem ? (
+            <TouchableOpacity onPress={handleDelete} style={[s.backBtn, { backgroundColor: '#fee2e2' }]} hitSlop={8}>
+              <Trash2 size={20} color="#ef4444" />
+            </TouchableOpacity>
+          ) : (
+            <View style={{ width: 40 }} />
+          )}
         </View>
 
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
 
           {/* Image preview */}
-          {imageUri ? (
+          {displayImageUri ? (
             <View style={s.imgPreview}>
-              <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <Image source={{ uri: displayImageUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+              <TouchableOpacity style={s.retakeBtn} onPress={handleRetakePhoto} activeOpacity={0.8}>
+                <RefreshCw size={13} color="white" />
+                <Text style={s.retakeBtnTxt}>Change Photo</Text>
+              </TouchableOpacity>
             </View>
           ) : (
             <LinearGradient colors={['#fff0f4', '#e8f6fb']} style={[s.imgPreview, s.imgPlaceholder]}>
@@ -97,6 +291,53 @@ export function AddItemsPage({ onNavigate, addClothingItem, initialImageUri }: A
               <Text style={s.imgPlaceholderTxt}>No photo selected</Text>
             </LinearGradient>
           )}
+
+          {/* Quality issues */}
+          {qualityIssues.length > 0 && (
+            <View style={[s.detectBanner, s.detectBannerWarning]}>
+              <AlertCircle size={16} color="#f59e0b" />
+              <Text style={[s.detectBannerTxt, { color: '#b45309' }]}>
+                {qualityIssues[0]}
+              </Text>
+            </View>
+          )}
+
+          {/* Visibility warning with reupload prompt */}
+          {!detecting && visibilityWarning && (
+            <View style={[s.detectBanner, s.detectBannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[s.detectBannerTxt, { color: '#ef4444' }]}>{visibilityWarning}</Text>
+                <TouchableOpacity onPress={handleRetakePhoto} style={s.reuploadBtn} activeOpacity={0.85}>
+                  <RefreshCw size={12} color="white" />
+                  <Text style={s.reuploadBtnTxt}>Retake Photo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* Detection status */}
+          {detecting && (
+            <View style={s.detectBanner}>
+              <ActivityIndicator size="small" color="#f8c0c8" />
+              <Text style={s.detectBannerTxt}>Removing background & detecting clothing…</Text>
+            </View>
+          )}
+          {!detecting && detectError && (
+            <View style={[s.detectBanner, s.detectBannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <Text style={[s.detectBannerTxt, { color: '#ef4444' }]}>{detectError}</Text>
+            </View>
+          )}
+          {!detecting && !detectError && !visibilityWarning && category && displayImageUri ? (
+            <View style={[s.detectBanner, s.detectBannerSuccess]}>
+              <Check size={16} color="#10b981" strokeWidth={3} />
+              <Text style={[s.detectBannerTxt, { color: '#10b981' }]}>
+                Detected as <Text style={{ fontFamily: 'PlusJakartaSans_700Bold' }}>{category}</Text>
+                {subCategory ? ` · ${subCategory}` : ''} — you can change it below
+              </Text>
+            </View>
+          ) : null}
 
           {/* Name */}
           <View style={s.section}>
@@ -133,11 +374,11 @@ export function AddItemsPage({ onNavigate, addClothingItem, initialImageUri }: A
           </View>
 
           {/* Sub-category */}
-          {category && SUB[category] && (
+          {category && SUB_CATEGORIES[category] && (
             <View style={s.section}>
               <Text style={s.sectionLabel}>Type</Text>
               <View style={s.chipRow}>
-                {SUB[category].map(sc => {
+                {SUB_CATEGORIES[category].map(sc => {
                   const active = subCategory === sc;
                   return (
                     <TouchableOpacity key={sc} onPress={() => setSubCategory(sc)} activeOpacity={0.8}>
@@ -241,9 +482,11 @@ export function AddItemsPage({ onNavigate, addClothingItem, initialImageUri }: A
               style={s.saveBtn}
             >
               {saved ? (
-                <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>Saved!</Text></>
+                <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : 'Saved!'}</Text></>
               ) : (
-                <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>Add to Wardrobe</Text>
+                <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>
+                  {isEdit ? 'Save Changes' : 'Add to Wardrobe'}
+                </Text>
               )}
             </LinearGradient>
           </TouchableOpacity>
@@ -265,9 +508,16 @@ const s = StyleSheet.create({
   backBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   scroll: { padding: 20, gap: 24 },
-  imgPreview: { aspectRatio: 4 / 3, borderRadius: 20, overflow: 'hidden' },
+  imgPreview: { aspectRatio: 3 / 4, borderRadius: 20, overflow: 'hidden', backgroundColor: '#f9fafb' },
   imgPlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 10 },
   imgPlaceholderTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#9ca3af' },
+  retakeBtn: {
+    position: 'absolute', bottom: 10, right: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 100,
+    paddingHorizontal: 10, paddingVertical: 6,
+  },
+  retakeBtnTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_600SemiBold', color: 'white' },
   section: { gap: 10 },
   sectionLabel: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
   input: {
@@ -297,4 +547,19 @@ const s = StyleSheet.create({
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12, elevation: 6,
   },
   saveBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
+  detectBanner: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 8,
+    backgroundColor: '#f9fafb', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11,
+    borderWidth: 1, borderColor: '#e5e7eb',
+  },
+  detectBannerError: { backgroundColor: '#fff5f5', borderColor: '#fecaca' },
+  detectBannerWarning: { backgroundColor: '#fffbeb', borderColor: '#fde68a' },
+  detectBannerSuccess: { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' },
+  detectBannerTxt: { flex: 1, fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280' },
+  reuploadBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: '#ef4444', borderRadius: 100,
+    paddingHorizontal: 12, paddingVertical: 7, alignSelf: 'flex-start',
+  },
+  reuploadBtnTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
 });
