@@ -209,6 +209,7 @@ function AppInner() {
           updateClothingItem={updateItem}
           deleteClothingItem={deleteItem}
           initialImageUri={navData?.imageUri}
+          batchImageUris={navData?.batchImageUris}
           editItem={navData?.editItem}
         />
       );

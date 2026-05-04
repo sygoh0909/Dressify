@@ -3,7 +3,7 @@
 // ─────────────────────────────────────────────────
 import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Alert } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowLeft, Camera, Upload } from 'lucide-react-native';
+import { ArrowLeft, Camera, Upload, Images } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -20,6 +20,24 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
     if (!result.canceled) onNavigate('add-items', { imageUri: result.assets[0].uri });
+  };
+
+  const pickMultipleImages = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') { Alert.alert('Permission needed', 'Photo library permission is required'); return; }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      quality: 0.85,
+      allowsMultipleSelection: true,
+      selectionLimit: 20,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      const uris = result.assets.map(a => a.uri);
+      if (uris.length === 1) {
+        onNavigate('add-items', { imageUri: uris[0] });
+      } else {
+        onNavigate('add-items', { batchImageUris: uris });
+      }
+    }
   };
 
   return (
@@ -55,9 +73,16 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
             </LinearGradient>
           </TouchableOpacity>
 
+          <TouchableOpacity onPress={pickMultipleImages} activeOpacity={0.85} style={{ marginTop: 12 }}>
+            <View style={sc.batchBtn}>
+              <Images size={22} color="#f8c0c8" />
+              <Text style={sc.batchBtnTxt}>Batch Upload (Multiple Photos)</Text>
+            </View>
+          </TouchableOpacity>
+
           <View style={sc.tips}>
             <Text style={sc.tipsTitle}>💡 Tips for Best Results</Text>
-            {['Use good lighting', 'Center the item in frame', 'Use a plain background'].map(t => (
+            {['Use good lighting', 'Center the item in frame', 'Use a plain background', 'Select multiple photos for batch upload'].map(t => (
               <Text key={t} style={sc.tip}>• {t}</Text>
             ))}
           </View>
@@ -83,4 +108,10 @@ const sc = StyleSheet.create({
   tips: { backgroundColor: '#f9fafb', borderRadius: 14, padding: 16, marginTop: 20 },
   tipsTitle: { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827', marginBottom: 10 },
   tip: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 5 },
+  batchBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 10, borderRadius: 100, paddingVertical: 17,
+    borderWidth: 1.5, borderColor: '#f8c0c8', backgroundColor: 'white',
+  },
+  batchBtnTxt: { color: '#f8c0c8', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
 });

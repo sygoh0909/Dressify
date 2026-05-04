@@ -157,6 +157,12 @@ export const analyzeClothingImage = (params: { imageUrl?: string; imageBase64?: 
     method: 'POST', body: JSON.stringify(params),
   }).then(r => r.item);
 
+export const removeBgFromUrl = (imageUrl: string): Promise<string> =>
+  apiFetch<{ success: boolean; imageBase64: string; mimeType: string }>(
+    'scan/remove-bg-from-url',
+    { method: 'POST', body: JSON.stringify({ imageUrl }) },
+  ).then(r => `data:${r.mimeType};base64,${r.imageBase64}`);
+
 // ── Image storage ─────────────────────────────────────────────────
 export async function uploadClothingImage(imageUri: string): Promise<string> {
   const { data: sessionData } = await supabase.auth.getSession();

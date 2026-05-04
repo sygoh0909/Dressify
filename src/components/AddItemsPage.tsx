@@ -4,7 +4,7 @@ import {
   TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Pencil, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { API_BASE_URL, uploadClothingImage } from '../services/api';
 import { supabase } from '../services/supabase';
@@ -15,10 +15,11 @@ const { width } = Dimensions.get('window');
 
 interface AddItemsPageProps {
   onNavigate: (page: string, data?: any) => void;
-  addClothingItem: (item: Omit<ClothingItem, 'id'>) => void;
-  updateClothingItem?: (item: ClothingItem) => void;
+  addClothingItem: (item: Omit<ClothingItem, 'id'>) => Promise<void>;
+  updateClothingItem?: (item: ClothingItem) => Promise<void>;
   deleteClothingItem?: (id: string) => void;
   initialImageUri?: string;
+  batchImageUris?: string[];
   editItem?: ClothingItem;
 }
 
@@ -73,9 +74,18 @@ export function AddItemsPage({
   updateClothingItem,
   deleteClothingItem,
   initialImageUri,
+  batchImageUris,
   editItem,
 }: AddItemsPageProps) {
   const isEdit = !!editItem;
+
+  // Batch mode: queue of URIs to process one by one
+  const [batchQueue, setBatchQueue] = useState<string[]>(
+    batchImageUris && batchImageUris.length > 1 ? batchImageUris.slice(1) : []
+  );
+  const [batchIndex, setBatchIndex] = useState(0);
+  const totalBatch = batchImageUris?.length ?? 1;
+  const isBatch = totalBatch > 1;
 
   const [name, setName]           = useState(editItem?.name ?? '');
   const [category, setCategory]   = useState(editItem?.category ?? '');
@@ -83,7 +93,9 @@ export function AddItemsPage({
   const [selColors, setSelColors] = useState<string[]>(editItem?.colors ?? []);
   const [selOccasions, setSelOccasions] = useState<string[]>(editItem?.occasions ?? []);
   const [notes, setNotes]         = useState(editItem?.notes ?? '');
-  const [imageUri, setImageUri]   = useState(initialImageUri || editItem?.image || '');
+  const [imageUri, setImageUri]   = useState(
+    (batchImageUris && batchImageUris.length > 0 ? batchImageUris[0] : initialImageUri) || editItem?.image || ''
+  );
   const [saved, setSaved]         = useState(false);
   const [saving, setSaving]       = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -203,7 +215,7 @@ export function AddItemsPage({
         name: name.trim(),
         category,
         subCategory: subCategory || undefined,
-        image: imageUrl,
+        image: imageUrl || '',
         colors: selColors,
         occasions: selOccasions,
         notes: notes.trim() || undefined,
@@ -216,7 +228,31 @@ export function AddItemsPage({
       }
 
       setSaved(true);
-      setTimeout(() => onNavigate('home'), 1200);
+
+      if (isBatch && batchQueue.length > 0) {
+        // Advance to next image in batch
+        setTimeout(() => {
+          const nextUri = batchQueue[0];
+          const remaining = batchQueue.slice(1);
+          setBatchIndex(i => i + 1);
+          setBatchQueue(remaining);
+          setImageUri(nextUri);
+          // Reset form fields for next item
+          setName('');
+          setCategory('');
+          setSubCategory('');
+          setSelColors([]);
+          setSelOccasions([]);
+          setNotes('');
+          setSaved(false);
+          setSaveError(null);
+          setDetectError(null);
+          setVisibilityWarning(null);
+          setQualityIssues([]);
+        }, 800);
+      } else {
+        setTimeout(() => onNavigate('home'), 1200);
+      }
     } catch (err: any) {
       setSaveError(`Failed to save: ${err.message ?? 'Unknown error'}`);
     } finally {
@@ -254,7 +290,12 @@ export function AddItemsPage({
           <TouchableOpacity onPress={() => onNavigate('home')} style={s.backBtn} hitSlop={8}>
             <ArrowLeft size={24} color="#374151" />
           </TouchableOpacity>
-          <Text style={s.headerTitle}>{isEdit ? 'Edit Item' : 'Add Item'}</Text>
+          <View style={{ alignItems: 'center' }}>
+            <Text style={s.headerTitle}>{isEdit ? 'Edit Item' : 'Add Item'}</Text>
+            {isBatch && (
+              <Text style={s.batchProgress}>{batchIndex + 1} of {totalBatch}</Text>
+            )}
+          </View>
           {isEdit && deleteClothingItem ? (
             <TouchableOpacity onPress={handleDelete} style={[s.backBtn, { backgroundColor: '#fee2e2' }]} hitSlop={8}>
               <Trash2 size={20} color="#ef4444" />
@@ -461,10 +502,10 @@ export function AddItemsPage({
               {saving ? (
                 <><ActivityIndicator size="small" color="white" /><Text style={s.saveBtnTxt}>Saving…</Text></>
               ) : saved ? (
-                <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : 'Saved!'}</Text></>
+                <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : isBatch && batchQueue.length > 0 ? 'Saved! Next →' : 'Saved!'}</Text></>
               ) : (
                 <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>
-                  {isEdit ? 'Save Changes' : 'Add to Wardrobe'}
+                  {isEdit ? 'Save Changes' : isBatch && batchQueue.length > 0 ? `Add to Wardrobe · Next →` : 'Add to Wardrobe'}
                 </Text>
               )}
             </LinearGradient>
@@ -486,6 +527,7 @@ const s = StyleSheet.create({
   },
   backBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  batchProgress: { fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium', color: '#f8c0c8', marginTop: 2 },
   scroll: { padding: 20, gap: 24 },
   imgPreview: { aspectRatio: 3 / 4, borderRadius: 20, overflow: 'hidden', backgroundColor: '#f9fafb' },
   imgPlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 10 },

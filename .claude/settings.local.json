@@ -3,7 +3,8 @@
     "allow": [
       "Bash(python -)",
       "Bash(npx tsc *)",
-      "Bash(ipconfig)"
+      "Bash(ipconfig)",
+      "Bash(pip install *)"
     ]
   }
 }

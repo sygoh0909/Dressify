@@ -613,6 +613,36 @@ async def upload_and_analyze(
     }
 
 
+@router.post("/remove-bg-from-url")
+async def remove_bg_from_url(
+    req: AnalyzeRequest,
+    user_id: str = Depends(get_user_id),
+):
+    """
+    Fetch a remote image by URL and return it with background removed.
+    Used by the Mix & Match canvas to show garments as floating cut-outs.
+    Returns base64-encoded transparent PNG.
+    """
+    if not req.imageUrl:
+        raise HTTPException(status_code=400, detail="imageUrl is required")
+
+    import httpx
+    try:
+        resp = httpx.get(req.imageUrl, timeout=15, follow_redirects=True)
+        resp.raise_for_status()
+        image_bytes = resp.content
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not fetch image: {exc}")
+
+    try:
+        processed = _remove_background(image_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Background removal failed: {exc}")
+
+    result_b64 = base64.b64encode(processed).decode()
+    return {"success": True, "imageBase64": result_b64, "mimeType": "image/png"}
+
+
 @router.post("/add-and-analyze")
 async def add_and_analyze(
     file: UploadFile = File(...),
