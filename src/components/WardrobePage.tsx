@@ -63,6 +63,8 @@ interface WardrobePageProps {
   clothingItems: ClothingItem[];
   persistedItemIds?: string[];
   onCanvasChange?: (ids: string[]) => void;
+  bgRemovedCache?: Record<string, string>;
+  onBgRemovedCache?: (updater: (prev: Record<string, string>) => Record<string, string>) => void;
 }
 
 // ── Draggable canvas item ──────────────────────────────────────
@@ -136,7 +138,7 @@ function DraggableItem({
 }
 
 // ── Main component ─────────────────────────────────────────────
-export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange }: WardrobePageProps) {
+export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange, bgRemovedCache = {}, onBgRemovedCache }: WardrobePageProps) {
   const [selectedCat, setSelectedCat] = useState<Cat>('Tops');
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [showSave, setShowSave]       = useState(false);
@@ -166,17 +168,17 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
     const slot = CAT_SLOT[item.category];
     if (!slot) return;
 
-    // If same slot exists, replace it
-    setCanvasItems(prev => prev.filter(ci => ci.slot !== slot));
-
     const def = SLOT_DEFAULTS[slot];
     const px  = CANVAS_W * def.cx;
     const py  = CANVAS_H * def.cy;
 
+    // Use cached bg-removed URI if available — skip the network call entirely
+    const cached = bgRemovedCache[item.id];
+
     const ci: CanvasItem = {
       item,
       slot,
-      bgRemovedUri: null, // loading
+      bgRemovedUri: cached !== undefined ? cached : null, // null = still loading
       x: new Animated.Value(0),
       y: new Animated.Value(0),
       px,
@@ -184,32 +186,34 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
     };
 
     setCanvasItems(prev => {
-      // Remove any same-slot items first
       const filtered = prev.filter(c => c.slot !== slot);
       return [...filtered, ci];
     });
     setTopItemId(item.id);
 
+    if (cached !== undefined) return; // already have it, nothing to fetch
+
     // Fetch bg-removed version in background
     if (item.image?.startsWith('http')) {
       try {
         const uri = await removeBgFromUrl(item.image);
+        onBgRemovedCache?.(prev => ({ ...prev, [item.id]: uri }));
         setCanvasItems(prev =>
           prev.map(c => c.item.id === item.id && c.slot === slot ? { ...c, bgRemovedUri: uri } : c),
         );
       } catch {
-        // fallback to original image
+        onBgRemovedCache?.(prev => ({ ...prev, [item.id]: '' }));
         setCanvasItems(prev =>
           prev.map(c => c.item.id === item.id && c.slot === slot ? { ...c, bgRemovedUri: '' } : c),
         );
       }
     } else {
-      // Local or data URI — use as-is
+      onBgRemovedCache?.(prev => ({ ...prev, [item.id]: item.image }));
       setCanvasItems(prev =>
         prev.map(c => c.item.id === item.id && c.slot === slot ? { ...c, bgRemovedUri: item.image } : c),
       );
     }
-  }, []);
+  }, [bgRemovedCache, onBgRemovedCache]);
 
   const removeItem = useCallback((slot: SlotKey) => {
     setCanvasItems(prev => prev.filter(ci => ci.slot !== slot));

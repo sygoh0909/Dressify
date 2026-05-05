@@ -95,7 +95,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
     }
   };
 
-  // ── Gallery — opens photo library ────────────────────────────
+  // ── Gallery — opens photo library (multi-select supported) ──
   const openGallery = async () => {
     setShowAdd(false);
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -105,12 +105,17 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [3, 4],
+      allowsMultipleSelection: true,
       quality: 0.85,
+      orderedSelection: true,
     });
     if (!result.canceled) {
-      onNavigate('add-items', { imageUri: result.assets[0].uri });
+      const uris = result.assets.map(a => a.uri);
+      if (uris.length > 1) {
+        onNavigate('add-items', { batchImageUris: uris });
+      } else {
+        onNavigate('add-items', { imageUri: uris[0] });
+      }
     }
   };
 

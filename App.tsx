@@ -52,6 +52,7 @@ function AppInner() {
   const [items, setItems]           = useState<ClothingItem[]>([]);
   const [favIds, setFavIds]         = useState<string[]>([]);
   const [wardrobeCanvas, setWardrobeCanvas] = useState<string[]>([]); // persisted item IDs on Mix&Match canvas
+  const [bgRemovedCache, setBgRemovedCache] = useState<Record<string, string>>({}); // itemId → bg-removed URI
 
   const prevUserRef = useRef<typeof user>(null);
 
@@ -198,7 +199,7 @@ function AppInner() {
     case 'home':
       return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;
     case 'wardrobe':
-      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} />;
+      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} />;
     case 'outfits':
       return <OutfitRecommendationsSwipe onNavigate={nav} clothingItems={items} />;
     case 'calendar':

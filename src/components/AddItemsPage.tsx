@@ -453,6 +453,8 @@ function SingleAddPage({
   const [selOccasions, setSelOccasions] = useState<string[]>(editItem?.occasions ?? []);
   const [notes, setNotes]             = useState(editItem?.notes ?? '');
   const [imageUri, setImageUri]       = useState(initialImageUri || editItem?.image || '');
+  const [bgRemovedUri, setBgRemovedUri] = useState<string | null>(null); // null = not done yet
+  const [bgRemoving, setBgRemoving]   = useState(false);
   const [saved, setSaved]             = useState(false);
   const [saving, setSaving]           = useState(false);
   const [saveError, setSaveError]     = useState<string | null>(null);
@@ -464,8 +466,24 @@ function SingleAddPage({
   useEffect(() => {
     if (!imageUri) return;
     if (imageUri.startsWith('data:') || imageUri.startsWith('http')) return;
+    setBgRemovedUri(null);
     runAnalysis(imageUri);
+    runBgRemoval(imageUri);
   }, [imageUri]);
+
+  const runBgRemoval = async (uri: string) => {
+    setBgRemoving(true);
+    try {
+      // Upload first to get a public URL the backend can fetch
+      const uploaded = await uploadClothingImage(uri);
+      const noBg = await removeBgFromUrl(uploaded);
+      setBgRemovedUri(noBg);
+    } catch {
+      setBgRemovedUri(''); // empty string = failed, use original
+    } finally {
+      setBgRemoving(false);
+    }
+  };
 
   const runAnalysis = async (uri: string) => {
     setDetecting(true);
@@ -528,14 +546,12 @@ function SingleAddPage({
     try {
       let imageUrl = imageUri;
       if (imageUri && !imageUri.startsWith('http')) {
-        imageUrl = await uploadClothingImage(imageUri);
-        // Remove background so wardrobe images have consistent white bg
-        try {
-          const noBg = await removeBgFromUrl(imageUrl);
-          // noBg is a data: URI — re-upload it as the final image
-          imageUrl = await uploadClothingImage(noBg);
-        } catch {
-          // If bg removal fails just use the original
+        if (bgRemovedUri) {
+          // bg already removed eagerly — re-upload the processed data URI
+          imageUrl = await uploadClothingImage(bgRemovedUri);
+        } else {
+          // bg removal failed or still in progress — upload original
+          imageUrl = await uploadClothingImage(imageUri);
         }
       }
       const itemData = {
@@ -567,7 +583,7 @@ function SingleAddPage({
     ]);
   };
 
-  const canSave = name.trim().length > 0 && category.length > 0 && !saving;
+  const canSave = name.trim().length > 0 && category.length > 0 && !saving && !bgRemoving;
 
   return (
     <View style={s.root}>
@@ -590,6 +606,12 @@ function SingleAddPage({
           {imageUri ? (
             <View style={s.imgPreview}>
               <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+              {bgRemoving && (
+                <View style={s.imgLoadingOverlay}>
+                  <ActivityIndicator size="large" color="white" />
+                  <Text style={s.imgLoadingTxt}>Removing background…</Text>
+                </View>
+              )}
               <TouchableOpacity style={s.retakeBtn} onPress={handleRetakePhoto} activeOpacity={0.8}>
                 <RefreshCw size={13} color="white" />
                 <Text style={s.retakeBtnTxt}>Change Photo</Text>
@@ -828,6 +850,12 @@ const s = StyleSheet.create({
   imgPreview: { aspectRatio: 3 / 4, borderRadius: 20, overflow: 'hidden', backgroundColor: '#f9fafb' },
   imgPlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 10 },
   imgPlaceholderTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#9ca3af' },
+  imgLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center', justifyContent: 'center', gap: 10,
+  },
+  imgLoadingTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: 'white' },
   retakeBtn: {
     position: 'absolute', bottom: 10, right: 10,
     flexDirection: 'row', alignItems: 'center', gap: 4,
