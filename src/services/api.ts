@@ -168,7 +168,7 @@ export async function uploadClothingImage(imageUri: string): Promise<string> {
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData.session?.user?.id ?? 'anonymous';
 
-  let base64: string;
+  let base64 = '';
   let mime = 'image/jpeg';
   let ext = 'jpg';
 

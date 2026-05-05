@@ -204,7 +204,7 @@ function AppInner() {
     case 'calendar':
       return <CalendarPage onNavigate={nav} outfitToSchedule={navData} clothingItems={items} />;
     case 'profile':
-      return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items} favIds={favIds} />;
+      return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items as any} favIds={favIds} />;
     case 'scan':
       return <ScanPage onNavigate={nav} />;
     case 'add-items':

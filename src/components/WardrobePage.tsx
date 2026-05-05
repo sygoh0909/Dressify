@@ -146,21 +146,6 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
   const [topItemId, setTopItemId]     = useState<string | null>(null); // z-order
   const restoredRef = useRef(false);
 
-  // Restore persisted canvas items once clothingItems are loaded
-  useEffect(() => {
-    if (restoredRef.current || persistedItemIds.length === 0 || clothingItems.length === 0) return;
-    restoredRef.current = true;
-    persistedItemIds.forEach(id => {
-      const item = clothingItems.find(i => i.id === id);
-      if (item) addItem(item);
-    });
-  }, [clothingItems]);
-
-  // Sync canvas item IDs back to parent whenever canvas changes
-  useEffect(() => {
-    onCanvasChange?.(canvasItems.map(ci => ci.item.id));
-  }, [canvasItems]);
-
   // Which slots are currently on canvas
   const activeSlots = new Set(canvasItems.map(ci => ci.slot));
 
@@ -229,6 +214,21 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
   const removeItem = useCallback((slot: SlotKey) => {
     setCanvasItems(prev => prev.filter(ci => ci.slot !== slot));
   }, []);
+
+  // Restore persisted canvas items once clothingItems are loaded
+  useEffect(() => {
+    if (restoredRef.current || persistedItemIds.length === 0 || clothingItems.length === 0) return;
+    restoredRef.current = true;
+    persistedItemIds.forEach(id => {
+      const item = clothingItems.find(i => i.id === id);
+      if (item) addItem(item);
+    });
+  }, [clothingItems]);
+
+  // Sync canvas item IDs back to parent whenever canvas changes
+  useEffect(() => {
+    onCanvasChange?.(canvasItems.map(ci => ci.item.id));
+  }, [canvasItems]);
 
   const isOnCanvas = (item: ClothingItem) =>
     canvasItems.some(ci => ci.item.id === item.id);

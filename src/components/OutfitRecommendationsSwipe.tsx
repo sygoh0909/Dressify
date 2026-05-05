@@ -421,13 +421,25 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
               </LinearGradient>
             </TouchableOpacity>
 
-            {hasEnoughItems && selOccasions.length > 0 && (
+            {hasEnoughItems && (
               <TouchableOpacity
-                onPress={() => { setSelOccasions([]); handleStart(); }}
+                onPress={() => {
+                  setSelOccasions([]);
+                  // start with no occasion filter
+                  const rawOutfits = buildOutfits(clothingItems);
+                  if (!rawOutfits.length) return;
+                  const NAMES = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look', 'Effortless Glam'];
+                  const mapped = rawOutfits.map((pieces, i) => ({
+                    id: String(i + 1), name: NAMES[i % NAMES.length], occasion: 'Casual',
+                    itemIds: pieces.map(p => p.id),
+                    pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
+                  }));
+                  setQueue(mapped); setCurrentIdx(0); setLiked([]); setPhase('swiping');
+                }}
                 activeOpacity={0.85}
                 style={s.skipBtn}
               >
-                <Text style={s.skipBtnTxt}>Skip</Text>
+                <Text style={s.skipBtnTxt}>Surprise Me</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -626,7 +638,8 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
         </TouchableOpacity>
 
         <Text style={s.counterTxt}>
-          {currentIdx + 1} of {queue.length} · {queue.length - currentIdx - 1} remaining
+          {currentIdx + 1} of {queue.length}
+          {queue.length - currentIdx - 1 > 0 ? ` · ${queue.length - currentIdx - 1} remaining` : ''}
         </Text>
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />

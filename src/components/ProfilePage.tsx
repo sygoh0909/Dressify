@@ -309,6 +309,63 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
           </Pressable>
         </Modal>
 
+        {/* Outfit detail modal */}
+        <Modal visible={!!detailOutfit} transparent animationType="slide" statusBarTranslucent>
+          <Pressable style={s.overlay} onPress={() => setDetailOutfit(null)}>
+            <Pressable style={[s.sheet, { maxHeight: '80%' }]} onPress={() => {}}>
+              <View style={s.sheetHandle} />
+              <View style={s.sheetHeaderRow}>
+                <TouchableOpacity onPress={() => setDetailOutfit(null)} style={{ padding: 4 }} hitSlop={8}>
+                  <ChevronLeft size={22} color="#374151" />
+                </TouchableOpacity>
+                <Text style={[s.sheetTitle, { marginBottom: 0, flex: 1 }]}>{detailOutfit?.name}</Text>
+                <TouchableOpacity onPress={() => setDetailOutfit(null)} style={s.sheetClose} hitSlop={8}>
+                  <X size={22} color="#374151" />
+                </TouchableOpacity>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: 12 }}>
+                {detailOutfit?.itemIds?.length ? (
+                  (() => {
+                    const pieces = detailOutfit.itemIds
+                      .map(id => clothingItems.find(i => i.id === id))
+                      .filter(Boolean) as typeof clothingItems;
+                    return pieces.length > 0 ? (
+                      <View style={{ gap: 12 }}>
+                        <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 4 }}>
+                          {pieces.length} piece{pieces.length !== 1 ? 's' : ''} in this outfit
+                        </Text>
+                        {pieces.map(item => (
+                          <View key={item.id} style={s.detailPieceRow}>
+                            <Image source={{ uri: item.image }} style={s.detailPieceImg} resizeMode="cover" />
+                            <View style={{ flex: 1 }}>
+                              <Text style={s.detailPieceName}>{item.name}</Text>
+                              <Text style={s.detailPieceCat}>{item.category}{item.subCategory ? ` · ${item.subCategory}` : ''}</Text>
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <View style={{ alignItems: 'center', paddingVertical: 32, gap: 8 }}>
+                        <Text style={{ fontSize: 36 }}>👗</Text>
+                        <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' }}>
+                          Piece details not available
+                        </Text>
+                      </View>
+                    );
+                  })()
+                ) : (
+                  <View style={{ alignItems: 'center', paddingVertical: 32, gap: 8 }}>
+                    <Text style={{ fontSize: 36 }}>👗</Text>
+                    <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' }}>
+                      No piece details available for this outfit
+                    </Text>
+                  </View>
+                )}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
       </SafeAreaView>
     </View>
   );
@@ -402,4 +459,8 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   saveProfileBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  detailPieceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  detailPieceImg: { width: 60, height: 60, borderRadius: 12, backgroundColor: '#f3f4f6' },
+  detailPieceName: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
+  detailPieceCat: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 },
 });
