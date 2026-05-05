@@ -1,12 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert,
+  TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert, FlatList,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown, ChevronUp } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { API_BASE_URL, uploadClothingImage } from '../services/api';
+import { API_BASE_URL, uploadClothingImage, removeBgFromUrl } from '../services/api';
 import { supabase } from '../services/supabase';
 import { CATEGORIES, SUB_CATEGORIES, COLORS, OCCASIONS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
@@ -23,6 +23,8 @@ interface AddItemsPageProps {
   editItem?: ClothingItem;
 }
 
+// ── Shared helpers ─────────────────────────────────────────────
+
 async function _authHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const userId = data.session?.user?.id || 'anonymous';
@@ -33,32 +35,17 @@ async function _authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-async function uploadAndAnalyzeBasic(imageUri: string): Promise<{
+async function analyzeImage(imageUri: string): Promise<{
   item: Partial<ClothingItem>;
   visibilityOk: boolean;
   visibilityMessage: string;
   qualityIssues: string[];
 }> {
   const headers = await _authHeaders();
-
   const formData = new FormData();
-  (formData as any).append('file', {
-    uri: imageUri,
-    type: 'image/jpeg',
-    name: 'clothing.jpg',
-  } as any);
-
-  const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, {
-    method: 'POST',
-    headers,
-    body: formData,
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Upload failed: ${text}`);
-  }
-
+  (formData as any).append('file', { uri: imageUri, type: 'image/jpeg', name: 'clothing.jpg' } as any);
+  const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, { method: 'POST', headers, body: formData });
+  if (!res.ok) throw new Error(`Upload failed: ${await res.text()}`);
   const data = await res.json();
   return {
     item: data.item ?? {},
@@ -67,6 +54,352 @@ async function uploadAndAnalyzeBasic(imageUri: string): Promise<{
     qualityIssues: data.quality?.issues ?? [],
   };
 }
+
+// ── Batch mode ─────────────────────────────────────────────────
+
+interface BatchDraft {
+  uri: string;
+  name: string;
+  category: string;
+  subCategory: string;
+  colors: string[];
+  occasions: string[];
+  status: 'analyzing' | 'ready' | 'error' | 'saved';
+  error?: string;
+  expanded: boolean;
+  skip: boolean;
+}
+
+function BatchCard({
+  draft,
+  index,
+  total,
+  onChange,
+  onToggleSkip,
+}: {
+  draft: BatchDraft;
+  index: number;
+  total: number;
+  onChange: (patch: Partial<BatchDraft>) => void;
+  onToggleSkip: () => void;
+}) {
+  const toggle = (arr: string[], val: string) =>
+    arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val];
+
+  const statusColor = draft.status === 'saved' ? '#10B981'
+    : draft.status === 'error' ? '#ef4444'
+    : draft.status === 'analyzing' ? '#f8c0c8'
+    : '#374151';
+
+  return (
+    <View style={[bc.card, draft.skip && bc.cardSkipped]}>
+      {/* Card header row */}
+      <View style={bc.cardHeader}>
+        <View style={bc.thumbWrap}>
+          <Image source={{ uri: draft.uri }} style={bc.thumb} resizeMode="cover" />
+          {draft.status === 'analyzing' && (
+            <View style={bc.thumbOverlay}>
+              <ActivityIndicator size="small" color="white" />
+            </View>
+          )}
+          {draft.status === 'saved' && (
+            <View style={[bc.thumbOverlay, { backgroundColor: 'rgba(16,185,129,0.7)' }]}>
+              <Check size={20} color="white" strokeWidth={3} />
+            </View>
+          )}
+        </View>
+
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={bc.itemNum}>Item {index + 1}/{total}</Text>
+            {draft.status === 'analyzing' && (
+              <View style={bc.statusPill}>
+                <ActivityIndicator size={10} color="#f8c0c8" />
+                <Text style={[bc.statusTxt, { color: '#f8c0c8' }]}>Analysing…</Text>
+              </View>
+            )}
+            {draft.status === 'ready' && draft.category && (
+              <View style={[bc.statusPill, { backgroundColor: '#f0fdf4', borderColor: '#86efac' }]}>
+                <Check size={10} color="#10B981" strokeWidth={3} />
+                <Text style={[bc.statusTxt, { color: '#10B981' }]}>{draft.category}</Text>
+              </View>
+            )}
+            {draft.status === 'error' && (
+              <View style={[bc.statusPill, { backgroundColor: '#fff5f5', borderColor: '#fecaca' }]}>
+                <AlertCircle size={10} color="#ef4444" />
+                <Text style={[bc.statusTxt, { color: '#ef4444' }]}>Manual</Text>
+              </View>
+            )}
+            {draft.status === 'saved' && (
+              <View style={[bc.statusPill, { backgroundColor: '#f0fdf4', borderColor: '#86efac' }]}>
+                <Check size={10} color="#10B981" strokeWidth={3} />
+                <Text style={[bc.statusTxt, { color: '#10B981' }]}>Saved</Text>
+              </View>
+            )}
+          </View>
+
+          <TextInput
+            value={draft.name}
+            onChangeText={v => onChange({ name: v })}
+            placeholder="Item name *"
+            placeholderTextColor="#9ca3af"
+            style={bc.nameInput}
+            editable={!draft.skip && draft.status !== 'saved'}
+          />
+        </View>
+
+        <View style={{ gap: 6 }}>
+          <TouchableOpacity onPress={onToggleSkip} style={[bc.skipBtn, draft.skip && bc.skipBtnActive]} hitSlop={6}>
+            <Text style={[bc.skipBtnTxt, draft.skip && { color: '#6b7280' }]}>{draft.skip ? 'Undo' : 'Skip'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onChange({ expanded: !draft.expanded })}
+            style={bc.expandBtn}
+            hitSlop={6}
+          >
+            {draft.expanded
+              ? <ChevronUp size={16} color="#9ca3af" />
+              : <ChevronDown size={16} color="#9ca3af" />}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Expanded details */}
+      {draft.expanded && !draft.skip && draft.status !== 'saved' && (
+        <View style={bc.details}>
+          <Text style={bc.detailLabel}>Category *</Text>
+          <View style={bc.chipRow}>
+            {CATEGORIES.map(c => {
+              const active = draft.category === c;
+              return (
+                <TouchableOpacity key={c} onPress={() => onChange({ category: c, subCategory: '' })} activeOpacity={0.8}>
+                  {active
+                    ? <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={bc.chip}><Text style={[bc.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{c}</Text></LinearGradient>
+                    : <View style={bc.chip}><Text style={bc.chipTxt}>{c}</Text></View>}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {draft.category && SUB_CATEGORIES[draft.category] && (
+            <>
+              <Text style={[bc.detailLabel, { marginTop: 10 }]}>Type</Text>
+              <View style={bc.chipRow}>
+                {SUB_CATEGORIES[draft.category].map(sc => {
+                  const active = draft.subCategory === sc;
+                  return (
+                    <TouchableOpacity key={sc} onPress={() => onChange({ subCategory: sc })} activeOpacity={0.8}>
+                      {active
+                        ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={bc.chip}><Text style={[bc.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{sc}</Text></LinearGradient>
+                        : <View style={bc.chip}><Text style={bc.chipTxt}>{sc}</Text></View>}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </>
+          )}
+
+          <Text style={[bc.detailLabel, { marginTop: 10 }]}>Colors</Text>
+          <View style={bc.colorRow}>
+            {COLORS.map(c => {
+              const active = draft.colors.includes(c.name);
+              return (
+                <TouchableOpacity
+                  key={c.name}
+                  onPress={() => onChange({ colors: toggle(draft.colors, c.name) })}
+                  style={bc.colorBtnWrap}
+                  activeOpacity={0.8}
+                >
+                  <View style={[
+                    bc.colorCircle,
+                    { backgroundColor: c.value, borderColor: c.value === '#FFFFFF' ? '#e5e7eb' : c.value },
+                    active && bc.colorCircleActive,
+                  ]}>
+                    {active && <Check size={12} color={c.value === '#FFFFFF' || c.value === '#FBBF24' ? '#374151' : 'white'} strokeWidth={3} />}
+                  </View>
+                  <Text style={[bc.colorLabel, active && { color: '#5c474a', fontFamily: 'PlusJakartaSans_600SemiBold' }]} numberOfLines={1}>
+                    {c.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function BatchReviewScreen({
+  imageUris,
+  onDone,
+  addClothingItem,
+}: {
+  imageUris: string[];
+  onDone: () => void;
+  addClothingItem: (item: Omit<ClothingItem, 'id'>) => Promise<void>;
+}) {
+  const [drafts, setDrafts] = useState<BatchDraft[]>(
+    imageUris.map(uri => ({
+      uri, name: '', category: '', subCategory: '',
+      colors: [], occasions: [],
+      status: 'analyzing', expanded: false, skip: false,
+    }))
+  );
+  const [saving, setSaving] = useState(false);
+  const [saveProgress, setSaveProgress] = useState(0);
+
+  // Analyse all images in parallel on mount
+  useEffect(() => {
+    imageUris.forEach((uri, i) => {
+      analyzeImage(uri)
+        .then(result => {
+          const detected = result.item.category
+            ? CATEGORIES.find(c => c.toLowerCase() === result.item.category!.toLowerCase())
+            : undefined;
+          setDrafts(prev => prev.map((d, idx) => idx !== i ? d : {
+            ...d,
+            status: 'ready',
+            name: result.item.name || '',
+            category: detected || '',
+            subCategory: result.item.subCategory && detected && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)
+              ? result.item.subCategory : '',
+            colors: result.item.colors?.filter(c => COLORS.some(col => col.name === c)) ?? [],
+            expanded: !detected, // auto-expand if category not detected
+          }));
+        })
+        .catch(() => {
+          setDrafts(prev => prev.map((d, idx) => idx !== i ? d : {
+            ...d, status: 'error', expanded: true,
+          }));
+        });
+    });
+  }, []);
+
+  const update = useCallback((i: number, patch: Partial<BatchDraft>) => {
+    setDrafts(prev => prev.map((d, idx) => idx === i ? { ...d, ...patch } : d));
+  }, []);
+
+  const handleSaveAll = async () => {
+    const toSave = drafts.filter(d => !d.skip && d.status !== 'saved' && d.name.trim() && d.category);
+    if (toSave.length === 0) {
+      Alert.alert('Nothing to save', 'Add a name and category to at least one item.');
+      return;
+    }
+    setSaving(true);
+    setSaveProgress(0);
+    let saved = 0;
+    for (const d of toSave) {
+      try {
+        const imageUrl = await uploadClothingImage(d.uri);
+        await addClothingItem({
+          name: d.name.trim(),
+          category: d.category,
+          subCategory: d.subCategory || undefined,
+          image: imageUrl,
+          colors: d.colors,
+          occasions: d.occasions,
+        });
+        setDrafts(prev => prev.map(x => x.uri === d.uri ? { ...x, status: 'saved' } : x));
+        saved++;
+        setSaveProgress(saved);
+      } catch (err: any) {
+        setDrafts(prev => prev.map(x => x.uri === d.uri ? { ...x, status: 'error', error: err.message } : x));
+      }
+    }
+    setSaving(false);
+    const skipped = drafts.filter(d => d.skip).length;
+    const failed  = drafts.filter(d => d.status === 'error').length;
+    Alert.alert(
+      'Done!',
+      `${saved} item${saved !== 1 ? 's' : ''} added to your wardrobe.${skipped ? ` ${skipped} skipped.` : ''}${failed ? ` ${failed} failed.` : ''}`,
+      [{ text: 'Go to Wardrobe', onPress: onDone }],
+    );
+  };
+
+  const readyCount   = drafts.filter(d => !d.skip && d.status !== 'saved' && d.name.trim() && d.category).length;
+  const savedCount   = drafts.filter(d => d.status === 'saved').length;
+  const analyzingCount = drafts.filter(d => d.status === 'analyzing').length;
+
+  return (
+    <View style={{ flex: 1 }}>
+      <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
+      <SafeAreaView style={{ flex: 1 }}>
+
+        {/* Header */}
+        <View style={s.header}>
+          <TouchableOpacity onPress={onDone} style={s.backBtn} hitSlop={8}>
+            <ArrowLeft size={24} color="#374151" />
+          </TouchableOpacity>
+          <View style={{ alignItems: 'center' }}>
+            <Text style={s.headerTitle}>Batch Upload</Text>
+            <Text style={{ fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium', color: '#9ca3af' }}>
+              {imageUris.length} photo{imageUris.length !== 1 ? 's' : ''}
+              {analyzingCount > 0 ? ` · ${analyzingCount} analysing…` : ''}
+            </Text>
+          </View>
+          <View style={{ width: 40 }} />
+        </View>
+
+        {/* Summary banner */}
+        {analyzingCount === 0 && (
+          <View style={batchSt.summaryBanner}>
+            <Sparkles size={14} color="#f8c0c8" />
+            <Text style={batchSt.summaryTxt}>
+              {readyCount + savedCount > 0
+                ? `${readyCount} ready to save · tap a card to edit details`
+                : 'Fill in name & category for each item'}
+            </Text>
+          </View>
+        )}
+
+        <FlatList
+          data={drafts}
+          keyExtractor={(_, i) => String(i)}
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 120 }}
+          renderItem={({ item: draft, index }) => (
+            <BatchCard
+              draft={draft}
+              index={index}
+              total={drafts.length}
+              onChange={patch => update(index, patch)}
+              onToggleSkip={() => update(index, { skip: !draft.skip })}
+            />
+          )}
+        />
+
+        {/* Save all bar */}
+        <View style={batchSt.saveBar}>
+          {saving && (
+            <Text style={batchSt.progressTxt}>
+              Saving {saveProgress}/{readyCount + savedCount}…
+            </Text>
+          )}
+          <TouchableOpacity
+            onPress={handleSaveAll}
+            disabled={saving || (readyCount === 0 && savedCount === drafts.filter(d => !d.skip).length)}
+            activeOpacity={0.85}
+          >
+            <LinearGradient
+              colors={readyCount > 0 && !saving ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+              style={batchSt.saveBtn}
+            >
+              {saving
+                ? <ActivityIndicator size="small" color="white" />
+                : <Check size={18} color={readyCount > 0 ? 'white' : '#9ca3af'} strokeWidth={3} />}
+              <Text style={[batchSt.saveBtnTxt, readyCount === 0 && !saving && { color: '#9ca3af' }]}>
+                {saving ? `Saving…` : `Save All (${readyCount} item${readyCount !== 1 ? 's' : ''})`}
+              </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+// ── Single item add / edit ─────────────────────────────────────
 
 export function AddItemsPage({
   onNavigate,
@@ -77,34 +410,57 @@ export function AddItemsPage({
   batchImageUris,
   editItem,
 }: AddItemsPageProps) {
+
+  // Route to batch mode if multiple images passed
+  if (batchImageUris && batchImageUris.length > 1) {
+    return (
+      <BatchReviewScreen
+        imageUris={batchImageUris}
+        onDone={() => onNavigate('home')}
+        addClothingItem={addClothingItem}
+      />
+    );
+  }
+
+  return (
+    <SingleAddPage
+      onNavigate={onNavigate}
+      addClothingItem={addClothingItem}
+      updateClothingItem={updateClothingItem}
+      deleteClothingItem={deleteClothingItem}
+      initialImageUri={initialImageUri ?? (batchImageUris?.[0])}
+      editItem={editItem}
+    />
+  );
+}
+
+// ── Single add / edit page (unchanged logic) ───────────────────
+
+function SingleAddPage({
+  onNavigate,
+  addClothingItem,
+  updateClothingItem,
+  deleteClothingItem,
+  initialImageUri,
+  editItem,
+}: Omit<AddItemsPageProps, 'batchImageUris'>) {
   const isEdit = !!editItem;
 
-  // Batch mode: queue of URIs to process one by one
-  const [batchQueue, setBatchQueue] = useState<string[]>(
-    batchImageUris && batchImageUris.length > 1 ? batchImageUris.slice(1) : []
-  );
-  const [batchIndex, setBatchIndex] = useState(0);
-  const totalBatch = batchImageUris?.length ?? 1;
-  const isBatch = totalBatch > 1;
-
-  const [name, setName]           = useState(editItem?.name ?? '');
-  const [category, setCategory]   = useState(editItem?.category ?? '');
+  const [name, setName]               = useState(editItem?.name ?? '');
+  const [category, setCategory]       = useState(editItem?.category ?? '');
   const [subCategory, setSubCategory] = useState(editItem?.subCategory ?? '');
-  const [selColors, setSelColors] = useState<string[]>(editItem?.colors ?? []);
+  const [selColors, setSelColors]     = useState<string[]>(editItem?.colors ?? []);
   const [selOccasions, setSelOccasions] = useState<string[]>(editItem?.occasions ?? []);
-  const [notes, setNotes]         = useState(editItem?.notes ?? '');
-  const [imageUri, setImageUri]   = useState(
-    (batchImageUris && batchImageUris.length > 0 ? batchImageUris[0] : initialImageUri) || editItem?.image || ''
-  );
-  const [saved, setSaved]         = useState(false);
-  const [saving, setSaving]       = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [detecting, setDetecting] = useState(false);
+  const [notes, setNotes]             = useState(editItem?.notes ?? '');
+  const [imageUri, setImageUri]       = useState(initialImageUri || editItem?.image || '');
+  const [saved, setSaved]             = useState(false);
+  const [saving, setSaving]           = useState(false);
+  const [saveError, setSaveError]     = useState<string | null>(null);
+  const [detecting, setDetecting]     = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [visibilityWarning, setVisibilityWarning] = useState<string | null>(null);
   const [qualityIssues, setQualityIssues] = useState<string[]>([]);
 
-  // Auto-analyze only for freshly picked local images
   useEffect(() => {
     if (!imageUri) return;
     if (imageUri.startsWith('data:') || imageUri.startsWith('http')) return;
@@ -116,38 +472,26 @@ export function AddItemsPage({
     setDetectError(null);
     setVisibilityWarning(null);
     setQualityIssues([]);
-
     try {
-      const result = await uploadAndAnalyzeBasic(uri);
-
-      if (!result.visibilityOk && result.visibilityMessage) {
-        setVisibilityWarning(result.visibilityMessage);
-      }
-
-      if (result.qualityIssues.length > 0) {
-        setQualityIssues(result.qualityIssues);
-      }
-
+      const result = await analyzeImage(uri);
+      if (!result.visibilityOk && result.visibilityMessage) setVisibilityWarning(result.visibilityMessage);
+      if (result.qualityIssues.length > 0) setQualityIssues(result.qualityIssues);
       const detected = result.item.category
         ? CATEGORIES.find(c => c.toLowerCase() === result.item.category!.toLowerCase())
         : undefined;
-
       if (!detected) {
         setDetectError("Couldn't detect clothing category. Please select one manually.");
       } else {
         setCategory(detected);
         setDetectError(null);
         if (result.item.name && !name) setName(result.item.name);
-        if (result.item.colors?.length) {
-          setSelColors(result.item.colors.filter(c => COLORS.some(col => col.name === c)));
-        }
-        if (result.item.subCategory) {
-          const validSub = SUB_CATEGORIES[detected]?.includes(result.item.subCategory);
-          if (validSub) setSubCategory(result.item.subCategory);
+        if (result.item.colors?.length) setSelColors(result.item.colors.filter(c => COLORS.some(col => col.name === c)));
+        if (result.item.subCategory && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)) {
+          setSubCategory(result.item.subCategory);
         }
       }
     } catch (err: any) {
-      setDetectError(`Couldn't analyze the photo: ${err.message ?? 'Unknown error'}. Please select a category manually.`);
+      setDetectError(`Couldn't analyse the photo: ${err.message ?? 'Unknown error'}. Please select a category manually.`);
     } finally {
       setDetecting(false);
     }
@@ -157,104 +501,59 @@ export function AddItemsPage({
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
       const { status: galStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (galStatus !== 'granted') {
-        Alert.alert('Permission needed', 'Please allow camera or photo library access.');
-        return;
-      }
+      if (galStatus !== 'granted') { Alert.alert('Permission needed', 'Please allow camera or photo library access.'); return; }
       const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
-      if (!res.canceled) {
-        setImageUri(res.assets[0].uri);
-      }
+      if (!res.canceled) setImageUri(res.assets[0].uri);
       return;
     }
-
-    Alert.alert(
-      'Update Photo',
-      'Choose how to add the new photo',
-      [
-        {
-          text: 'Take Photo',
-          onPress: async () => {
-            const res = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
-            if (!res.canceled) {
-              setImageUri(res.assets[0].uri);
-            }
-          },
-        },
-        {
-          text: 'Choose from Gallery',
-          onPress: async () => {
-            const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
-            if (!res.canceled) {
-              setImageUri(res.assets[0].uri);
-            }
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ],
-    );
+    Alert.alert('Update Photo', 'Choose how to add the new photo', [
+      { text: 'Take Photo', onPress: async () => {
+        const res = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+        if (!res.canceled) setImageUri(res.assets[0].uri);
+      }},
+      { text: 'Choose from Gallery', onPress: async () => {
+        const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+        if (!res.canceled) setImageUri(res.assets[0].uri);
+      }},
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const toggle = (arr: string[], setArr: (v: string[]) => void, val: string) =>
     setArr(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
 
-  const displayImageUri = imageUri;
-
   const handleSave = async () => {
     if (!name.trim() || !category) return;
-    setSaving(true);
-    setSaveError(null);
-
+    setSaving(true); setSaveError(null);
     try {
-      // Skip upload if already a remote URL (edit mode with unchanged image)
-      const imageUrl = imageUri && !imageUri.startsWith('http')
-        ? await uploadClothingImage(imageUri)
-        : imageUri;
-
+      let imageUrl = imageUri;
+      if (imageUri && !imageUri.startsWith('http')) {
+        imageUrl = await uploadClothingImage(imageUri);
+        // Remove background so wardrobe images have consistent white bg
+        try {
+          const noBg = await removeBgFromUrl(imageUrl);
+          // noBg is a data: URI — re-upload it as the final image
+          imageUrl = await uploadClothingImage(noBg);
+        } catch {
+          // If bg removal fails just use the original
+        }
+      }
       const itemData = {
-        name: name.trim(),
-        category,
+        name: name.trim(), category,
         subCategory: subCategory || undefined,
         image: imageUrl || '',
-        colors: selColors,
-        occasions: selOccasions,
+        colors: selColors, occasions: selOccasions,
         notes: notes.trim() || undefined,
       };
-
       if (isEdit && editItem && updateClothingItem) {
         await updateClothingItem({ ...editItem, ...itemData });
       } else {
         await addClothingItem(itemData);
       }
-
       setSaved(true);
-
-      if (isBatch && batchQueue.length > 0) {
-        // Advance to next image in batch
-        setTimeout(() => {
-          const nextUri = batchQueue[0];
-          const remaining = batchQueue.slice(1);
-          setBatchIndex(i => i + 1);
-          setBatchQueue(remaining);
-          setImageUri(nextUri);
-          // Reset form fields for next item
-          setName('');
-          setCategory('');
-          setSubCategory('');
-          setSelColors([]);
-          setSelOccasions([]);
-          setNotes('');
-          setSaved(false);
-          setSaveError(null);
-          setDetectError(null);
-          setVisibilityWarning(null);
-          setQualityIssues([]);
-        }, 800);
-      } else {
-        setTimeout(() => onNavigate('home'), 1200);
-      }
+      setTimeout(() => onNavigate('home'), 1200);
     } catch (err: any) {
-      setSaveError(`Failed to save: ${err.message ?? 'Unknown error'}`);
+      setSaveError(`Failed to save to wardrobe: ${err.message ?? 'Unknown error'}`);
     } finally {
       setSaving(false);
     }
@@ -262,21 +561,10 @@ export function AddItemsPage({
 
   const handleDelete = () => {
     if (!editItem || !deleteClothingItem) return;
-    Alert.alert(
-      'Delete Item',
-      `Remove "${editItem.name}" from your wardrobe?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            deleteClothingItem(editItem.id);
-            onNavigate('home');
-          },
-        },
-      ],
-    );
+    Alert.alert('Delete Item', `Remove "${editItem.name}" from your wardrobe?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => { deleteClothingItem(editItem.id); onNavigate('home'); } },
+    ]);
   };
 
   const canSave = name.trim().length > 0 && category.length > 0 && !saving;
@@ -285,32 +573,23 @@ export function AddItemsPage({
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Header */}
         <View style={s.header}>
           <TouchableOpacity onPress={() => onNavigate('home')} style={s.backBtn} hitSlop={8}>
             <ArrowLeft size={24} color="#374151" />
           </TouchableOpacity>
-          <View style={{ alignItems: 'center' }}>
-            <Text style={s.headerTitle}>{isEdit ? 'Edit Item' : 'Add Item'}</Text>
-            {isBatch && (
-              <Text style={s.batchProgress}>{batchIndex + 1} of {totalBatch}</Text>
-            )}
-          </View>
+          <Text style={s.headerTitle}>{isEdit ? 'Edit Item' : 'Add Item'}</Text>
           {isEdit && deleteClothingItem ? (
             <TouchableOpacity onPress={handleDelete} style={[s.backBtn, { backgroundColor: '#fee2e2' }]} hitSlop={8}>
               <Trash2 size={20} color="#ef4444" />
             </TouchableOpacity>
-          ) : (
-            <View style={{ width: 40 }} />
-          )}
+          ) : <View style={{ width: 40 }} />}
         </View>
 
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
 
-          {/* Image preview */}
-          {displayImageUri ? (
+          {imageUri ? (
             <View style={s.imgPreview}>
-              <Image source={{ uri: displayImageUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+              <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
               <TouchableOpacity style={s.retakeBtn} onPress={handleRetakePhoto} activeOpacity={0.8}>
                 <RefreshCw size={13} color="white" />
                 <Text style={s.retakeBtnTxt}>Change Photo</Text>
@@ -323,22 +602,17 @@ export function AddItemsPage({
             </LinearGradient>
           )}
 
-          {/* Quality issues */}
           {qualityIssues.length > 0 && (
-            <View style={[s.detectBanner, s.detectBannerWarning]}>
+            <View style={[s.banner, s.bannerWarn]}>
               <AlertCircle size={16} color="#f59e0b" />
-              <Text style={[s.detectBannerTxt, { color: '#b45309' }]}>
-                {qualityIssues[0]}
-              </Text>
+              <Text style={[s.bannerTxt, { color: '#b45309' }]}>{qualityIssues[0]}</Text>
             </View>
           )}
-
-          {/* Visibility warning with reupload prompt */}
           {!detecting && visibilityWarning && (
-            <View style={[s.detectBanner, s.detectBannerError]}>
+            <View style={[s.banner, s.bannerError]}>
               <AlertCircle size={16} color="#ef4444" />
               <View style={{ flex: 1, gap: 8 }}>
-                <Text style={[s.detectBannerTxt, { color: '#ef4444' }]}>{visibilityWarning}</Text>
+                <Text style={[s.bannerTxt, { color: '#ef4444' }]}>{visibilityWarning}</Text>
                 <TouchableOpacity onPress={handleRetakePhoto} style={s.reuploadBtn} activeOpacity={0.85}>
                   <RefreshCw size={12} color="white" />
                   <Text style={s.reuploadBtnTxt}>Retake Photo</Text>
@@ -346,42 +620,33 @@ export function AddItemsPage({
               </View>
             </View>
           )}
-
-          {/* Detection status */}
           {detecting && (
-            <View style={s.detectBanner}>
+            <View style={s.banner}>
               <ActivityIndicator size="small" color="#f8c0c8" />
-              <Text style={s.detectBannerTxt}>Analyzing clothing…</Text>
+              <Text style={s.bannerTxt}>Analysing clothing…</Text>
             </View>
           )}
           {!detecting && detectError && (
-            <View style={[s.detectBanner, s.detectBannerError]}>
+            <View style={[s.banner, s.bannerError]}>
               <AlertCircle size={16} color="#ef4444" />
-              <Text style={[s.detectBannerTxt, { color: '#ef4444' }]}>{detectError}</Text>
+              <Text style={[s.bannerTxt, { color: '#ef4444' }]}>{detectError}</Text>
             </View>
           )}
-          {!detecting && !detectError && !visibilityWarning && category && displayImageUri ? (
-            <View style={[s.detectBanner, s.detectBannerSuccess]}>
+          {!detecting && !detectError && !visibilityWarning && category && imageUri && (
+            <View style={[s.banner, s.bannerSuccess]}>
               <Check size={16} color="#10b981" strokeWidth={3} />
-              <Text style={[s.detectBannerTxt, { color: '#10b981' }]}>
+              <Text style={[s.bannerTxt, { color: '#10b981' }]}>
                 Detected as <Text style={{ fontFamily: 'PlusJakartaSans_700Bold' }}>{category}</Text>
                 {subCategory ? ` · ${subCategory}` : ''} — you can change it below
               </Text>
             </View>
-          ) : null}
+          )}
 
-          {/* Name */}
           <View style={s.section}>
             <Text style={s.sectionLabel}>Item Name *</Text>
-            <TextInput
-              value={name} onChangeText={setName}
-              placeholder="e.g. White Linen Blouse"
-              placeholderTextColor="#9ca3af"
-              style={s.input}
-            />
+            <TextInput value={name} onChangeText={setName} placeholder="e.g. White Linen Blouse" placeholderTextColor="#9ca3af" style={s.input} />
           </View>
 
-          {/* Category */}
           <View style={s.section}>
             <Text style={s.sectionLabel}>Category *</Text>
             <View style={s.chipRow}>
@@ -389,22 +654,15 @@ export function AddItemsPage({
                 const active = category === c;
                 return (
                   <TouchableOpacity key={c} onPress={() => { setCategory(c); setSubCategory(''); }} activeOpacity={0.8}>
-                    {active ? (
-                      <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.chip}>
-                        <Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{c}</Text>
-                      </LinearGradient>
-                    ) : (
-                      <View style={s.chip}>
-                        <Text style={s.chipTxt}>{c}</Text>
-                      </View>
-                    )}
+                    {active
+                      ? <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{c}</Text></LinearGradient>
+                      : <View style={s.chip}><Text style={s.chipTxt}>{c}</Text></View>}
                   </TouchableOpacity>
                 );
               })}
             </View>
           </View>
 
-          {/* Sub-category */}
           {category && SUB_CATEGORIES[category] && (
             <View style={s.section}>
               <Text style={s.sectionLabel}>Type</Text>
@@ -413,15 +671,9 @@ export function AddItemsPage({
                   const active = subCategory === sc;
                   return (
                     <TouchableOpacity key={sc} onPress={() => setSubCategory(sc)} activeOpacity={0.8}>
-                      {active ? (
-                        <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}>
-                          <Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{sc}</Text>
-                        </LinearGradient>
-                      ) : (
-                        <View style={s.chip}>
-                          <Text style={s.chipTxt}>{sc}</Text>
-                        </View>
-                      )}
+                      {active
+                        ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{sc}</Text></LinearGradient>
+                        : <View style={s.chip}><Text style={s.chipTxt}>{sc}</Text></View>}
                     </TouchableOpacity>
                   );
                 })}
@@ -429,7 +681,6 @@ export function AddItemsPage({
             </View>
           )}
 
-          {/* Colors */}
           <View style={s.section}>
             <Text style={s.sectionLabel}>Colors</Text>
             <View style={s.colorRow}>
@@ -437,11 +688,7 @@ export function AddItemsPage({
                 const active = selColors.includes(c.name);
                 return (
                   <TouchableOpacity key={c.name} onPress={() => toggle(selColors, setSelColors, c.name)} style={s.colorBtnWrap} activeOpacity={0.8}>
-                    <View style={[
-                      s.colorCircle,
-                      { backgroundColor: c.value, borderColor: c.value === '#FFFFFF' ? '#e5e7eb' : c.value },
-                      active && s.colorCircleActive,
-                    ]}>
+                    <View style={[s.colorCircle, { backgroundColor: c.value, borderColor: c.value === '#FFFFFF' ? '#e5e7eb' : c.value }, active && s.colorCircleActive]}>
                       {active && <Check size={14} color={c.value === '#FFFFFF' || c.value === '#FBBF24' ? '#374151' : 'white'} strokeWidth={3} />}
                     </View>
                     <Text style={[s.colorLabel, active && { color: '#5c474a', fontFamily: 'PlusJakartaSans_600SemiBold' }]} numberOfLines={1}>{c.name}</Text>
@@ -451,7 +698,6 @@ export function AddItemsPage({
             </View>
           </View>
 
-          {/* Occasions */}
           <View style={s.section}>
             <Text style={s.sectionLabel}>Occasion</Text>
             <View style={s.chipRow}>
@@ -459,64 +705,115 @@ export function AddItemsPage({
                 const active = selOccasions.includes(oc);
                 return (
                   <TouchableOpacity key={oc} onPress={() => toggle(selOccasions, setSelOccasions, oc)} activeOpacity={0.8}>
-                    {active ? (
-                      <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}>
-                        <Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{oc}</Text>
-                      </LinearGradient>
-                    ) : (
-                      <View style={s.chip}><Text style={s.chipTxt}>{oc}</Text></View>
-                    )}
+                    {active
+                      ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{oc}</Text></LinearGradient>
+                      : <View style={s.chip}><Text style={s.chipTxt}>{oc}</Text></View>}
                   </TouchableOpacity>
                 );
               })}
             </View>
           </View>
 
-          {/* Notes */}
           <View style={s.section}>
             <Text style={s.sectionLabel}>Notes (optional)</Text>
-            <TextInput
-              value={notes} onChangeText={setNotes}
-              placeholder="Any extra details about this item…"
-              placeholderTextColor="#9ca3af"
-              multiline numberOfLines={3}
-              style={[s.input, s.textarea]}
-            />
+            <TextInput value={notes} onChangeText={setNotes} placeholder="Any extra details…" placeholderTextColor="#9ca3af" multiline numberOfLines={3} style={[s.input, s.textarea]} />
           </View>
 
-          {/* Save error */}
           {saveError && (
-            <View style={[s.detectBanner, s.detectBannerError]}>
+            <View style={[s.banner, s.bannerError]}>
               <AlertCircle size={16} color="#ef4444" />
-              <Text style={[s.detectBannerTxt, { color: '#ef4444' }]}>{saveError}</Text>
+              <Text style={[s.bannerTxt, { color: '#ef4444' }]}>{saveError}</Text>
             </View>
           )}
 
-          {/* Save button */}
           <TouchableOpacity onPress={handleSave} disabled={!canSave || saved} activeOpacity={0.85} style={{ marginBottom: 48 }}>
             <LinearGradient
               colors={saved ? ['#10B981', '#10B981'] : canSave ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
-              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-              style={s.saveBtn}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.saveBtn}
             >
-              {saving ? (
-                <><ActivityIndicator size="small" color="white" /><Text style={s.saveBtnTxt}>Saving…</Text></>
-              ) : saved ? (
-                <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : isBatch && batchQueue.length > 0 ? 'Saved! Next →' : 'Saved!'}</Text></>
-              ) : (
-                <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>
-                  {isEdit ? 'Save Changes' : isBatch && batchQueue.length > 0 ? `Add to Wardrobe · Next →` : 'Add to Wardrobe'}
-                </Text>
-              )}
+              {saving
+                ? <><ActivityIndicator size="small" color="white" /><Text style={s.saveBtnTxt}>Saving…</Text></>
+                : saved
+                  ? <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : 'Saved!'}</Text></>
+                  : <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>{isEdit ? 'Save Changes' : 'Add to Wardrobe'}</Text>}
             </LinearGradient>
           </TouchableOpacity>
-
         </ScrollView>
       </SafeAreaView>
     </View>
   );
 }
 
+// ── Batch card styles ──────────────────────────────────────────
+const bc = StyleSheet.create({
+  card: {
+    backgroundColor: 'white', borderRadius: 18, padding: 14,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 3,
+    borderWidth: 1.5, borderColor: '#f3f4f6',
+  },
+  cardSkipped: { opacity: 0.45 },
+  cardHeader: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  thumbWrap: { width: 64, height: 64, borderRadius: 12, overflow: 'hidden', backgroundColor: '#f3f4f6', flexShrink: 0 },
+  thumb: { width: '100%', height: '100%' },
+  thumbOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
+  itemNum: { fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#9ca3af' },
+  statusPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 100,
+    backgroundColor: '#f9fafb', borderWidth: 1, borderColor: '#e5e7eb',
+  },
+  statusTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_600SemiBold' },
+  nameInput: {
+    borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 10,
+    paddingHorizontal: 10, paddingVertical: 8, fontSize: 13,
+    color: '#111827', fontFamily: 'PlusJakartaSans_500Medium',
+    backgroundColor: '#f9fafb',
+  },
+  skipBtn: {
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 100,
+    backgroundColor: '#f3f4f6',
+  },
+  skipBtnActive: { backgroundColor: '#e5e7eb' },
+  skipBtnTxt: { fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#ef4444' },
+  expandBtn: { alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
+
+  details: { marginTop: 12, gap: 4 },
+  detailLabel: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151', marginBottom: 4 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 100, backgroundColor: '#f3f4f6' },
+  chipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  colorBtnWrap: { alignItems: 'center', gap: 3, width: (width - 80) / 7 },
+  colorCircle: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  colorCircleActive: { borderWidth: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 },
+  colorLabel: { fontSize: 8, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', textAlign: 'center' },
+});
+
+const batchSt = StyleSheet.create({
+  summaryBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    marginHorizontal: 16, marginBottom: 4, marginTop: 8,
+    backgroundColor: '#fff0f4', borderRadius: 10, borderWidth: 1, borderColor: '#f8c0c8',
+    paddingHorizontal: 12, paddingVertical: 8,
+  },
+  summaryTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#c4929a', flex: 1 },
+  saveBar: {
+    position: 'absolute', bottom: 0, left: 0, right: 0,
+    backgroundColor: 'white', padding: 16,
+    borderTopWidth: 1, borderTopColor: '#f3f4f6',
+    shadowColor: '#000', shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 10,
+    gap: 8,
+  },
+  progressTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#9ca3af', textAlign: 'center' },
+  saveBtn: {
+    height: 52, borderRadius: 100, flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: 8,
+    shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
+  },
+  saveBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+});
+
+// ── Single page styles ─────────────────────────────────────────
 const s = StyleSheet.create({
   root: { flex: 1 },
   header: {
@@ -527,7 +824,6 @@ const s = StyleSheet.create({
   },
   backBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
-  batchProgress: { fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium', color: '#f8c0c8', marginTop: 2 },
   scroll: { padding: 20, gap: 24 },
   imgPreview: { aspectRatio: 3 / 4, borderRadius: 20, overflow: 'hidden', backgroundColor: '#f9fafb' },
   imgPlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 10 },
@@ -549,17 +845,11 @@ const s = StyleSheet.create({
   },
   textarea: { height: 90, textAlignVertical: 'top' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100,
-    backgroundColor: '#f3f4f6',
-  },
+  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6' },
   chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   colorBtnWrap: { alignItems: 'center', gap: 5, width: (width - 40 - 84) / 7 },
-  colorCircle: {
-    width: 34, height: 34, borderRadius: 17, borderWidth: 2,
-    alignItems: 'center', justifyContent: 'center',
-  },
+  colorCircle: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   colorCircleActive: { borderWidth: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 },
   colorLabel: { fontSize: 9, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', textAlign: 'center' },
   saveBtn: {
@@ -568,15 +858,15 @@ const s = StyleSheet.create({
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12, elevation: 6,
   },
   saveBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
-  detectBanner: {
+  banner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: 8,
     backgroundColor: '#f9fafb', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11,
     borderWidth: 1, borderColor: '#e5e7eb',
   },
-  detectBannerError: { backgroundColor: '#fff5f5', borderColor: '#fecaca' },
-  detectBannerWarning: { backgroundColor: '#fffbeb', borderColor: '#fde68a' },
-  detectBannerSuccess: { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' },
-  detectBannerTxt: { flex: 1, fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280' },
+  bannerError:   { backgroundColor: '#fff5f5', borderColor: '#fecaca' },
+  bannerWarn:    { backgroundColor: '#fffbeb', borderColor: '#fde68a' },
+  bannerSuccess: { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' },
+  bannerTxt: { flex: 1, fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280' },
   reuploadBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     backgroundColor: '#ef4444', borderRadius: 100,

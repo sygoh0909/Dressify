@@ -61,6 +61,8 @@ interface CanvasItem {
 interface WardrobePageProps {
   onNavigate: (page: string, data?: any) => void;
   clothingItems: ClothingItem[];
+  persistedItemIds?: string[];
+  onCanvasChange?: (ids: string[]) => void;
 }
 
 // ── Draggable canvas item ──────────────────────────────────────
@@ -134,7 +136,7 @@ function DraggableItem({
 }
 
 // ── Main component ─────────────────────────────────────────────
-export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
+export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange }: WardrobePageProps) {
   const [selectedCat, setSelectedCat] = useState<Cat>('Tops');
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [showSave, setShowSave]       = useState(false);
@@ -142,6 +144,22 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
   const [saving, setSaving]           = useState(false);
   const [saved, setSaved]             = useState(false);
   const [topItemId, setTopItemId]     = useState<string | null>(null); // z-order
+  const restoredRef = useRef(false);
+
+  // Restore persisted canvas items once clothingItems are loaded
+  useEffect(() => {
+    if (restoredRef.current || persistedItemIds.length === 0 || clothingItems.length === 0) return;
+    restoredRef.current = true;
+    persistedItemIds.forEach(id => {
+      const item = clothingItems.find(i => i.id === id);
+      if (item) addItem(item);
+    });
+  }, [clothingItems]);
+
+  // Sync canvas item IDs back to parent whenever canvas changes
+  useEffect(() => {
+    onCanvasChange?.(canvasItems.map(ci => ci.item.id));
+  }, [canvasItems]);
 
   // Which slots are currently on canvas
   const activeSlots = new Set(canvasItems.map(ci => ci.slot));
@@ -247,7 +265,15 @@ export function WardrobePage({ onNavigate, clothingItems }: WardrobePageProps) {
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Mix & Match</Text>
           {count > 0 && (
-            <TouchableOpacity onPress={() => setCanvasItems([])} style={styles.hBtn} hitSlop={8}>
+            <TouchableOpacity
+              onPress={() => {
+                setCanvasItems([]);
+                onCanvasChange?.([]);
+                restoredRef.current = false;
+              }}
+              style={styles.hBtn}
+              hitSlop={8}
+            >
               <X size={17} color="#6b7280" />
             </TouchableOpacity>
           )}

@@ -168,13 +168,28 @@ export async function uploadClothingImage(imageUri: string): Promise<string> {
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData.session?.user?.id ?? 'anonymous';
 
-  // Read file as base64 via expo-file-system (works for file:// URIs on Android/iOS)
-  const base64 = await FileSystem.readAsStringAsync(imageUri, {
-    encoding: 'base64' as any,
-  });
+  let base64: string;
+  let mime = 'image/jpeg';
+  let ext = 'jpg';
 
-  const ext = imageUri.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-  const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+  if (imageUri.startsWith('data:')) {
+    // data URI from bg removal — extract base64 directly
+    const [header, b64] = imageUri.split(',');
+    base64 = b64;
+    const mimeMatch = header.match(/data:([^;]+)/);
+    if (mimeMatch) {
+      mime = mimeMatch[1];
+      ext = mime === 'image/png' ? 'png' : 'jpg';
+    }
+  } else {
+    // Read file as base64 via expo-file-system (works for file:// URIs on Android/iOS)
+    base64 = await FileSystem.readAsStringAsync(imageUri, {
+      encoding: 'base64' as any,
+    });
+    ext = imageUri.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+    mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+  }
+
   const path = `${userId}/${Date.now()}.${ext}`;
 
   // Decode base64 to Uint8Array for Supabase upload

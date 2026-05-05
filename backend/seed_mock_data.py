@@ -68,7 +68,7 @@ def seed(user_id: str):
     ]
 
     res = db.table("wardrobe_items").insert(items).execute()
-    print(f"  ✓ Inserted {len(res.data)} wardrobe items")
+    print(f"  OK Inserted {len(res.data)} wardrobe items")
 
     # Keep item IDs by name for outfits
     id_map = {it["name"]: it["id"] for it in items}
@@ -83,7 +83,7 @@ def seed(user_id: str):
     ]
 
     res2 = db.table("saved_outfits").insert(outfits).execute()
-    print(f"  ✓ Inserted {len(res2.data)} saved outfits")
+    print(f"  OK Inserted {len(res2.data)} saved outfits")
 
     # ── Calendar events ────────────────────────────────────────────
     events = [
@@ -94,7 +94,7 @@ def seed(user_id: str):
     ]
 
     res3 = db.table("calendar_events").insert(events).execute()
-    print(f"  ✓ Inserted {len(res3.data)} calendar events")
+    print(f"  OK Inserted {len(res3.data)} calendar events")
 
     print("\nDone! Restart the app and refresh to see the mock data.")
 

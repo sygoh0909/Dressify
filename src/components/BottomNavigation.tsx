@@ -40,7 +40,7 @@ const s = StyleSheet.create({
     paddingTop: 10,
     // iOS: SafeAreaView already handles the home-indicator inset above us.
     // Android: add enough room to clear both gesture-nav bar and 3-button nav.
-    paddingBottom: Platform.OS === 'ios' ? 4 : 16,
+    paddingBottom: Platform.OS === 'ios' ? 8 : 24,
     paddingHorizontal: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -3 },

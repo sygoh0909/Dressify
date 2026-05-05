@@ -49,13 +49,15 @@ function AppInner() {
   const [navData, setNavData]   = useState<any>(null);
   const [appReady, setAppReady] = useState(false);   // true once we've checked storage
   const [showPrefs, setShowPrefs] = useState(false);
-  const [items, setItems]       = useState<ClothingItem[]>([]);
+  const [items, setItems]           = useState<ClothingItem[]>([]);
+  const [favIds, setFavIds]         = useState<string[]>([]);
+  const [wardrobeCanvas, setWardrobeCanvas] = useState<string[]>([]); // persisted item IDs on Mix&Match canvas
 
   const prevUserRef = useRef<typeof user>(null);
 
   // ── Load wardrobe from DB whenever user is logged in ─────────
   useEffect(() => {
-    if (!user) { setItems([]); return; }
+    if (!user) { setItems([]); setFavIds([]); return; }
     getWardrobeItems().then(setItems).catch(() => {});
   }, [user]);
 
@@ -167,9 +169,13 @@ function AppInner() {
   // ── Loading states ────────────────────────────────────────────
   if (loading || !appReady) {
     return (
-      <View style={st.center}>
-        <ActivityIndicator size="large" color="#f8c0c8" />
-      </View>
+      <LinearGradient colors={['#fff5f8', '#ffffff']} style={st.center}>
+        <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={st.loadingIcon}>
+          <Text style={{ fontSize: 32 }}>👗</Text>
+        </LinearGradient>
+        <ActivityIndicator size="small" color="#f8c0c8" style={{ marginTop: 20 }} />
+        <Text style={st.loadingTxt}>Loading your wardrobe…</Text>
+      </LinearGradient>
     );
   }
 
@@ -190,15 +196,15 @@ function AppInner() {
         });
       }} />;
     case 'home':
-      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} />;
+      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;
     case 'wardrobe':
-      return <WardrobePage onNavigate={nav} clothingItems={items} />;
+      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} />;
     case 'outfits':
       return <OutfitRecommendationsSwipe onNavigate={nav} clothingItems={items} />;
     case 'calendar':
-      return <CalendarPage onNavigate={nav} outfitToSchedule={navData} />;
+      return <CalendarPage onNavigate={nav} outfitToSchedule={navData} clothingItems={items} />;
     case 'profile':
-      return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items} />;
+      return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items} favIds={favIds} />;
     case 'scan':
       return <ScanPage onNavigate={nav} />;
     case 'add-items':
@@ -214,7 +220,7 @@ function AppInner() {
         />
       );
     default:
-      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} />;
+      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;
   }
 }
 
@@ -250,6 +256,16 @@ export default function App() {
 }
 
 const st = StyleSheet.create({
-  root:   { flex: 1, backgroundColor: '#fff5f8' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  root:       { flex: 1, backgroundColor: '#fff5f8' },
+  center:     { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  loadingIcon: {
+    width: 80, height: 80, borderRadius: 28,
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.4, shadowRadius: 16, elevation: 10,
+  },
+  loadingTxt: {
+    marginTop: 10, fontSize: 14,
+    fontFamily: 'PlusJakartaSans_500Medium', color: '#9ca3af',
+  },
 });

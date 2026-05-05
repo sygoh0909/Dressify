@@ -4,7 +4,10 @@
       "Bash(python -)",
       "Bash(npx tsc *)",
       "Bash(ipconfig)",
-      "Bash(pip install *)"
+      "Bash(pip install *)",
+      "Bash(C:\\\\Python313\\\\python.exe *)",
+      "Bash(cmd.exe *)",
+      "Bash(powershell.exe *)"
     ]
   }
 }

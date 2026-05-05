@@ -347,10 +347,10 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
               style={s.filterIcon}
             >
-              <Sliders size={28} color="white" />
+              <Sparkles size={28} color="white" />
             </LinearGradient>
-            <Text style={s.filterTitle}>Personalise Your Feed</Text>
-            <Text style={s.filterSub}>{"We'll mix 3 outfits from your wardrobe\nand show them as styled cards"}</Text>
+            <Text style={s.filterTitle}>Personalise Your Suggestions</Text>
+            <Text style={s.filterSub}>{"Select filters or skip to surprise yourself ✨"}</Text>
           </View>
 
           {/* Wardrobe status */}
@@ -378,7 +378,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             </View>
           )}
 
-          <Text style={s.filterSectionLabel}>Occasion</Text>
+          <Text style={s.filterSectionLabel}>Occasion (optional)</Text>
           <View style={s.chipRow}>
             {OUTFIT_OCCASIONS.map(o => {
               const active = selOccasions.includes(o);
@@ -402,23 +402,35 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             })}
           </View>
 
-          <TouchableOpacity
-            onPress={handleStart}
-            disabled={!hasEnoughItems}
-            activeOpacity={0.85}
-            style={{ marginTop: 36 }}
-          >
-            <LinearGradient
-              colors={hasEnoughItems ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
-              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-              style={s.startBtn}
+          <View style={{ flexDirection: 'row', gap: 12, marginTop: 36 }}>
+            <TouchableOpacity
+              onPress={handleStart}
+              disabled={!hasEnoughItems}
+              activeOpacity={0.85}
+              style={{ flex: 1 }}
             >
-              <Sparkles size={20} color={hasEnoughItems ? 'white' : '#9ca3af'} />
-              <Text style={[s.startBtnTxt, !hasEnoughItems && { color: '#9ca3af' }]}>
-                {hasEnoughItems ? 'Get Suggestions' : 'Add clothes first'}
-              </Text>
-            </LinearGradient>
-          </TouchableOpacity>
+              <LinearGradient
+                colors={hasEnoughItems ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                style={s.startBtn}
+              >
+                <Sparkles size={20} color={hasEnoughItems ? 'white' : '#9ca3af'} />
+                <Text style={[s.startBtnTxt, !hasEnoughItems && { color: '#9ca3af' }]}>
+                  {hasEnoughItems ? 'Get Suggestions' : 'Add clothes first'}
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
+            {hasEnoughItems && selOccasions.length > 0 && (
+              <TouchableOpacity
+                onPress={() => { setSelOccasions([]); handleStart(); }}
+                activeOpacity={0.85}
+                style={s.skipBtn}
+              >
+                <Text style={s.skipBtnTxt}>Skip</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </ScrollView>
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
@@ -599,17 +611,23 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
           <TouchableOpacity onPress={() => handleLike('left')} style={s.nopeBtn} activeOpacity={0.8}>
             <XIcon size={28} color="#f87171" />
           </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => { setCalOutfit(currentOutfit); setShowCalModal(true); }}
-            style={s.calBtn}
-            activeOpacity={0.8}
-          >
-            <Calendar size={20} color="#a8d8ea" />
-          </TouchableOpacity>
           <TouchableOpacity onPress={() => handleLike('right')} style={s.likeBtn} activeOpacity={0.8}>
             <Heart size={28} color="#f8c0c8" fill="#f8c0c8" />
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity
+          onPress={() => { setCalOutfit(currentOutfit); setShowCalModal(true); }}
+          style={s.saveCalRow}
+          activeOpacity={0.75}
+        >
+          <Calendar size={16} color="#a8d8ea" />
+          <Text style={s.saveCalTxt}>Save to Calendar</Text>
+        </TouchableOpacity>
+
+        <Text style={s.counterTxt}>
+          {currentIdx + 1} of {queue.length} · {queue.length - currentIdx - 1} remaining
+        </Text>
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
 
@@ -695,6 +713,22 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 3,
   },
+
+  saveCalRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 6, paddingVertical: 6,
+  },
+  saveCalTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#a8d8ea' },
+  counterTxt: {
+    textAlign: 'center', fontSize: 12,
+    fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af',
+    paddingBottom: 6,
+  },
+  skipBtn: {
+    paddingHorizontal: 20, borderRadius: 100,
+    backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center',
+  },
+  skipBtnTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#6b7280' },
 
   // Filter
   filterScroll: { padding: 24, paddingBottom: 80 },

@@ -24,6 +24,8 @@ interface Props {
   clothingItems: ClothingItem[];
   updateClothingItem: (item: ClothingItem) => void;
   deleteClothingItem: (id: string) => void;
+  favIds: string[];
+  onFavsChange: (ids: string[]) => void;
 }
 
 const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Shoes', 'Accessories', 'Bags'];
@@ -32,10 +34,9 @@ const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessor
 const emojiFor = (cat: string) =>
   ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Shoes: '👟', Bags: '👜', Accessories: '💍', Outerwear: '🧥' }[cat] ?? '👗');
 
-export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem }: Props) {
+export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, favIds, onFavsChange }: Props) {
   const [cat, setCat]   = useState('All');
   const [query, setQuery] = useState('');
-  const [favs, setFavs]   = useState<string[]>([]);
 
   // Modals
   const [showAdd, setShowAdd]           = useState(false);
@@ -71,7 +72,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   const doDelete = () => {
     if (!selected) return;
     deleteClothingItem(selected.id);
-    setFavs(p => p.filter(f => f !== selected.id));
+    onFavsChange(favIds.filter(f => f !== selected.id));
     closeDetail();
   };
 
@@ -189,13 +190,13 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                   )}
                 <TouchableOpacity
                   style={s.heartBtn}
-                  onPress={() => setFavs(p => p.includes(item.id) ? p.filter(f => f !== item.id) : [...p, item.id])}
+                  onPress={() => onFavsChange(favIds.includes(item.id) ? favIds.filter(f => f !== item.id) : [...favIds, item.id])}
                   hitSlop={8}
                 >
                   <Heart
                     size={16}
-                    color={favs.includes(item.id) ? '#f8c0c8' : '#d1d5db'}
-                    fill={favs.includes(item.id) ? '#f8c0c8' : 'none'}
+                    color={favIds.includes(item.id) ? '#f8c0c8' : '#d1d5db'}
+                    fill={favIds.includes(item.id) ? '#f8c0c8' : 'none'}
                   />
                 </TouchableOpacity>
               </View>

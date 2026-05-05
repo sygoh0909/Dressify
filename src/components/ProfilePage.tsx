@@ -2,10 +2,11 @@
 import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Switch, Modal, Pressable, SafeAreaView, Alert,
+  Switch, Modal, Pressable, SafeAreaView, Alert, TextInput,
+  KeyboardAvoidingView, Platform, Image,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2 } from 'lucide-react-native';
+import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -17,10 +18,11 @@ import type { SavedOutfit } from '../services/api';
 interface ProfilePageProps {
   onNavigate: (page: string) => void;
   onLogout?: () => void;
-  clothingItems?: { id: string }[];
+  clothingItems?: { id: string; name: string; image: string; category: string; subCategory?: string }[];
+  favIds?: string[];
 }
 
-export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps) {
+export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: ProfilePageProps) {
   const { user, signOut } = useAuth();
 
   const [saved, setSaved]         = useState<SavedOutfit[]>([]);
@@ -29,21 +31,46 @@ export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps
   const [notifOn, setNotifOn]     = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [statsLoading, setStatsLoading] = useState(true);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [editName, setEditName]   = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [displayNameOverride, setDisplayNameOverride] = useState('');
+  const [detailOutfit, setDetailOutfit] = useState<SavedOutfit | null>(null);
 
-  useEffect(() => {
+  const loadData = () => {
+    setStatsLoading(true);
     Promise.all([getSavedOutfits(), getFavourites()])
       .then(([s, f]) => { setSaved(s); setFavs(f); })
       .catch(() => {})
       .finally(() => setStatsLoading(false));
-  }, []);
+  };
 
-  // Display name: from Google metadata, or email prefix, or fallback
-  const displayName = user?.user_metadata?.full_name
+  useEffect(() => { loadData(); }, []);
+
+  // Display name: override from edit, then Google metadata, then email prefix
+  const baseDisplayName = user?.user_metadata?.full_name
     ?? user?.user_metadata?.name
     ?? user?.email?.split('@')[0]
     ?? 'My Profile';
-
+  const displayName = displayNameOverride || baseDisplayName;
   const displayEmail = user?.email ?? '';
+
+  const openEditProfile = () => {
+    setEditName(displayName);
+    setShowEditProfile(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!editName.trim()) return;
+    setSavingProfile(true);
+    try {
+      // Update display name locally (Supabase user_metadata update would go here)
+      setDisplayNameOverride(editName.trim());
+      setShowEditProfile(false);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -68,7 +95,7 @@ export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps
   const stats = [
     { Icon: ShoppingBag, label: 'Items',      value: String(clothingItems.length), color: '#f8c0c8', type: null },
     { Icon: Sparkles,    label: 'Outfits',    value: statsLoading ? '–' : String(saved.length), color: '#a8d8ea', type: 'outfits' },
-    { Icon: Heart,       label: 'Favourites', value: statsLoading ? '–' : String(favs.length),  color: '#f8c0c8', type: 'favorites' },
+    { Icon: Heart,       label: 'Favourites', value: String(favIds.length > 0 ? favIds.length : (statsLoading ? '–' : favs.length)), color: '#f8c0c8', type: 'favorites' },
   ];
 
   return (
@@ -94,7 +121,7 @@ export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps
             </LinearGradient>
             <Text style={s.profileName}>{displayName}</Text>
             {!!displayEmail && <Text style={s.profileEmail}>{displayEmail}</Text>}
-            <TouchableOpacity style={s.editProfileBtn} activeOpacity={0.8}>
+            <TouchableOpacity style={s.editProfileBtn} activeOpacity={0.8} onPress={openEditProfile}>
               <Text style={s.editProfileTxt}>Edit Profile</Text>
             </TouchableOpacity>
           </View>
@@ -138,18 +165,20 @@ export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps
           <View style={s.settingsGroup}>
             <Text style={s.groupTitle}>Account</Text>
             <View style={s.groupCard}>
-              {[
-                { Icon: User, label: 'Edit Profile' },
-                { Icon: Lock, label: 'Privacy' },
-              ].map(({ Icon, label }, i) => (
-                <View key={label} style={[s.settingsRow, i > 0 && s.settingsBorder]}>
-                  <View style={s.settingsLeft}>
-                    <View style={s.settingsIconWrap}><Icon size={18} color="#6b7280" /></View>
-                    <Text style={s.settingsLabel}>{label}</Text>
-                  </View>
-                  <Text style={s.chevron}>›</Text>
+              <TouchableOpacity style={s.settingsRow} onPress={openEditProfile} activeOpacity={0.7}>
+                <View style={s.settingsLeft}>
+                  <View style={s.settingsIconWrap}><User size={18} color="#6b7280" /></View>
+                  <Text style={s.settingsLabel}>Edit Profile</Text>
                 </View>
-              ))}
+                <Text style={s.chevron}>›</Text>
+              </TouchableOpacity>
+              <View style={[s.settingsRow, s.settingsBorder]}>
+                <View style={s.settingsLeft}>
+                  <View style={s.settingsIconWrap}><Lock size={18} color="#6b7280" /></View>
+                  <Text style={s.settingsLabel}>Privacy</Text>
+                </View>
+                <Text style={s.chevron}>›</Text>
+              </View>
             </View>
           </View>
 
@@ -186,6 +215,51 @@ export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps
 
         <BottomNavigation currentPage="profile" onNavigate={onNavigate} />
 
+        {/* Edit Profile modal */}
+        <Modal visible={showEditProfile} transparent animationType="slide" statusBarTranslucent>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+            <Pressable style={s.overlay} onPress={() => setShowEditProfile(false)}>
+              <Pressable style={s.sheet} onPress={() => {}}>
+                <View style={s.sheetHandle} />
+                <View style={s.sheetHeaderRow}>
+                  <Text style={s.sheetTitle}>Edit Profile</Text>
+                  <TouchableOpacity onPress={() => setShowEditProfile(false)} style={s.sheetClose} hitSlop={8}>
+                    <X size={22} color="#374151" />
+                  </TouchableOpacity>
+                </View>
+                <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 12 }}>
+                  Display Name
+                </Text>
+                <TextInput
+                  value={editName}
+                  onChangeText={setEditName}
+                  placeholder="Your display name"
+                  placeholderTextColor="#9ca3af"
+                  style={s.editInput}
+                  autoFocus
+                />
+                <TouchableOpacity
+                  onPress={handleSaveProfile}
+                  disabled={!editName.trim() || savingProfile}
+                  activeOpacity={0.85}
+                  style={{ marginTop: 20 }}
+                >
+                  <LinearGradient
+                    colors={editName.trim() ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+                    start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                    style={s.saveProfileBtn}
+                  >
+                    <Check size={18} color={editName.trim() ? 'white' : '#9ca3af'} strokeWidth={3} />
+                    <Text style={[s.saveProfileBtnTxt, !editName.trim() && { color: '#9ca3af' }]}>
+                      {savingProfile ? 'Saving…' : 'Save Changes'}
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </Pressable>
+            </Pressable>
+          </KeyboardAvoidingView>
+        </Modal>
+
         {/* Outfits / Favs modal */}
         <Modal visible={!!modal} transparent animationType="slide" statusBarTranslucent>
           <Pressable style={s.overlay} onPress={() => setModal(null)}>
@@ -211,6 +285,9 @@ export function ProfilePage({ onNavigate, clothingItems = [] }: ProfilePageProps
                         : <Heart size={16} color="#f8c0c8" fill="#f8c0c8" />}
                     </LinearGradient>
                     <Text style={s.outfitName}>{o.name}</Text>
+                    <TouchableOpacity hitSlop={8} onPress={() => setDetailOutfit(o)} style={{ marginRight: 10 }}>
+                      <Eye size={18} color="#a8d8ea" />
+                    </TouchableOpacity>
                     <TouchableOpacity
                       hitSlop={8}
                       onPress={async () => {
@@ -314,4 +391,15 @@ const s = StyleSheet.create({
   },
   outfitIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   outfitName: { flex: 1, fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  editInput: {
+    borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 13,
+    fontSize: 15, color: '#111827', backgroundColor: '#f9fafb',
+    fontFamily: 'PlusJakartaSans_400Regular',
+  },
+  saveProfileBtn: {
+    height: 52, borderRadius: 100, flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: 8,
+  },
+  saveProfileBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
 });

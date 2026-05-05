@@ -1,34 +1,22 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Modal, Pressable, SafeAreaView,
+  Modal, Pressable, SafeAreaView, Image, ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X, Eye } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
+import { getSavedOutfits, getFavourites } from '../services/api';
+import type { SavedOutfit } from '../services/api';
+import type { ClothingItem } from '../../App';
 
 interface CalendarPageProps {
   onNavigate: (page: string, data?: any) => void;
   outfitToSchedule?: any;
+  clothingItems?: ClothingItem[];
 }
 
-interface OutfitPlan { date: string; outfitName: string; outfitType: 'saved' | 'favorite'; }
-
-const SAVED_OUTFITS = [
-  { id: 1, name: 'Summer Casual', type: 'saved' as const },
-  { id: 2, name: 'Date Night Look', type: 'saved' as const },
-  { id: 3, name: 'Office Ready', type: 'saved' as const },
-  { id: 4, name: 'Beach Vibes', type: 'saved' as const },
-  { id: 5, name: 'Winter Cozy', type: 'saved' as const },
-];
-
-const FAV_OUTFITS = [
-  { id: 6, name: 'Cool & Casual', type: 'favorite' as const },
-  { id: 7, name: 'Party Ready', type: 'favorite' as const },
-  { id: 8, name: 'Office Chic', type: 'favorite' as const },
-  { id: 9, name: 'Street Style', type: 'favorite' as const },
-  { id: 10, name: 'Date Night', type: 'favorite' as const },
-];
+interface OutfitPlan { date: string; outfitName: string; outfitType: 'saved' | 'favorite'; itemIds?: string[]; }
 
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAY_LABELS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -37,15 +25,35 @@ const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padSta
 const today = new Date();
 const todayKey = dateKey(today);
 
-export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps) {
+export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] }: CalendarPageProps) {
   const [current, setCurrent] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [plans, setPlans] = useState<OutfitPlan[]>([
-    { date: '2025-12-05', outfitName: 'Summer Casual', outfitType: 'saved' },
-    { date: '2025-12-10', outfitName: 'Cool & Casual', outfitType: 'favorite' },
-  ]);
+  const [plans, setPlans] = useState<OutfitPlan[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(todayKey);
   const [showPicker, setShowPicker] = useState(false);
   const [tab, setTab] = useState<'saved' | 'favorite'>('saved');
+  const [savedOutfits, setSavedOutfits] = useState<SavedOutfit[]>([]);
+  const [favOutfits, setFavOutfits] = useState<SavedOutfit[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [detailOutfit, setDetailOutfit] = useState<OutfitPlan | null>(null);
+
+  useEffect(() => {
+    Promise.all([getSavedOutfits(), getFavourites()])
+      .then(([s, f]) => { setSavedOutfits(s); setFavOutfits(f); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  // Auto-open picker if an outfit was passed in to schedule
+  useEffect(() => {
+    if (outfitToSchedule && selectedDate) {
+      const name = outfitToSchedule.name ?? outfitToSchedule.outfitName ?? 'My Outfit';
+      const itemIds = outfitToSchedule.itemIds ?? [];
+      setPlans(p => {
+        const filtered = p.filter(x => x.date !== selectedDate);
+        return [...filtered, { date: selectedDate, outfitName: name, outfitType: 'favorite', itemIds }];
+      });
+    }
+  }, [outfitToSchedule]);
 
   const year = current.getFullYear();
   const month = current.getMonth();
@@ -57,11 +65,11 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
 
   const planForDate = (key: string) => plans.find(p => p.date === key);
 
-  const assignOutfit = (name: string, type: 'saved' | 'favorite') => {
+  const assignOutfit = (outfit: SavedOutfit, type: 'saved' | 'favorite') => {
     if (!selectedDate) return;
     setPlans(p => {
       const filtered = p.filter(x => x.date !== selectedDate);
-      return [...filtered, { date: selectedDate, outfitName: name, outfitType: type }];
+      return [...filtered, { date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds }];
     });
     setShowPicker(false);
   };
@@ -73,6 +81,11 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
 
   const selectedPlan = selectedDate ? planForDate(selectedDate) : null;
   const selDateObj = selectedDate ? new Date(selectedDate + 'T00:00:00') : null;
+
+  const getPieceItems = (plan: OutfitPlan): ClothingItem[] => {
+    if (!plan.itemIds?.length) return [];
+    return plan.itemIds.map(id => clothingItems.find(i => i.id === id)).filter(Boolean) as ClothingItem[];
+  };
 
   return (
     <View style={s.root}>
@@ -87,7 +100,6 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
         <ScrollView showsVerticalScrollIndicator={false}>
           {/* Calendar card */}
           <View style={s.calCard}>
-            {/* Month nav */}
             <View style={s.monthNav}>
               <TouchableOpacity onPress={prevMonth} style={s.navBtn} hitSlop={8}>
                 <ChevronLeft size={20} color="#374151" />
@@ -98,14 +110,12 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
               </TouchableOpacity>
             </View>
 
-            {/* Day labels */}
             <View style={s.dayLabels}>
               {DAY_LABELS.map(d => (
                 <Text key={d} style={s.dayLabel}>{d}</Text>
               ))}
             </View>
 
-            {/* Grid */}
             <View style={s.grid}>
               {cells.map((day, i) => {
                 if (!day) return <View key={`e-${i}`} style={s.cell} />;
@@ -153,7 +163,7 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
               </View>
 
               {selectedPlan ? (
-                <View style={s.planRow}>
+                <View>
                   <LinearGradient
                     colors={selectedPlan.outfitType === 'saved' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']}
                     style={s.planCard}
@@ -165,10 +175,25 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
                       <Text style={s.planName}>{selectedPlan.outfitName}</Text>
                       <Text style={s.planType}>{selectedPlan.outfitType === 'saved' ? 'Saved Outfit' : 'Favourite'}</Text>
                     </View>
+                    <TouchableOpacity onPress={() => setDetailOutfit(selectedPlan)} hitSlop={8} style={{ marginRight: 8 }}>
+                      <Eye size={18} color="#a8d8ea" />
+                    </TouchableOpacity>
                     <TouchableOpacity onPress={() => removePlan(selectedDate)} hitSlop={8}>
                       <X size={18} color="#9ca3af" />
                     </TouchableOpacity>
                   </LinearGradient>
+
+                  {/* Piece thumbnails */}
+                  {getPieceItems(selectedPlan).length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      {getPieceItems(selectedPlan).map(item => (
+                        <View key={item.id} style={s.pieceThumb}>
+                          <Image source={{ uri: item.image }} style={s.pieceThumbImg} resizeMode="cover" />
+                          <Text style={s.pieceThumbName} numberOfLines={1}>{item.name}</Text>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  )}
                 </View>
               ) : (
                 <View style={s.emptyDay}>
@@ -186,16 +211,17 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
               {plans.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5).map(p => {
                 const d = new Date(p.date + 'T00:00:00');
                 return (
-                  <View key={p.date} style={s.upcomingRow}>
+                  <TouchableOpacity key={p.date} style={s.upcomingRow} onPress={() => setDetailOutfit(p)} activeOpacity={0.8}>
                     <LinearGradient colors={p.outfitType === 'saved' ? ['#a8d8ea', '#a8d8ea'] : ['#f8c0c8', '#f8c0c8']} style={s.upcomingDot} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.upcomingName}>{p.outfitName}</Text>
                       <Text style={s.upcomingDate}>{d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
                     </View>
+                    <Eye size={15} color="#a8d8ea" style={{ marginRight: 8 }} />
                     <TouchableOpacity onPress={() => removePlan(p.date)} hitSlop={8}>
                       <X size={16} color="#9ca3af" />
                     </TouchableOpacity>
-                  </View>
+                  </TouchableOpacity>
                 );
               })}
             </View>
@@ -213,7 +239,6 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
               <View style={s.sheetHandle} />
               <Text style={s.sheetTitle}>Choose an Outfit</Text>
 
-              {/* Tabs */}
               <View style={s.tabRow}>
                 {(['saved', 'favorite'] as const).map(t => (
                   <TouchableOpacity key={t} onPress={() => setTab(t)} style={{ flex: 1 }} activeOpacity={0.8}>
@@ -230,16 +255,66 @@ export function CalendarPage({ onNavigate, outfitToSchedule }: CalendarPageProps
                 ))}
               </View>
 
-              <ScrollView style={s.outfitList} showsVerticalScrollIndicator={false}>
-                {(tab === 'saved' ? SAVED_OUTFITS : FAV_OUTFITS).map(o => (
-                  <TouchableOpacity key={o.id} onPress={() => assignOutfit(o.name, o.type)} style={s.outfitRow} activeOpacity={0.8}>
-                    <LinearGradient colors={o.type === 'saved' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']} style={s.outfitIcon}>
-                      {o.type === 'saved' ? <Sparkles size={16} color="#a8d8ea" /> : <Heart size={16} color="#f8c0c8" fill="#f8c0c8" />}
-                    </LinearGradient>
-                    <Text style={s.outfitName}>{o.name}</Text>
-                    <ChevronRight size={16} color="#9ca3af" />
-                  </TouchableOpacity>
-                ))}
+              {loading ? (
+                <ActivityIndicator color="#f8c0c8" style={{ marginTop: 20 }} />
+              ) : (
+                <ScrollView style={s.outfitList} showsVerticalScrollIndicator={false}>
+                  {(tab === 'saved' ? savedOutfits : favOutfits).map(o => (
+                    <TouchableOpacity key={o.id} onPress={() => assignOutfit(o, tab)} style={s.outfitRow} activeOpacity={0.8}>
+                      <LinearGradient colors={tab === 'saved' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']} style={s.outfitIcon}>
+                        {tab === 'saved' ? <Sparkles size={16} color="#a8d8ea" /> : <Heart size={16} color="#f8c0c8" fill="#f8c0c8" />}
+                      </LinearGradient>
+                      <Text style={s.outfitName}>{o.name}</Text>
+                      <ChevronRight size={16} color="#9ca3af" />
+                    </TouchableOpacity>
+                  ))}
+                  {(tab === 'saved' ? savedOutfits : favOutfits).length === 0 && (
+                    <Text style={{ textAlign: 'center', color: '#9ca3af', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 13, paddingVertical: 20 }}>
+                      No {tab === 'saved' ? 'saved outfits' : 'favourites'} yet
+                    </Text>
+                  )}
+                </ScrollView>
+              )}
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Outfit detail modal */}
+        <Modal visible={!!detailOutfit} transparent animationType="slide" statusBarTranslucent>
+          <Pressable style={s.overlay} onPress={() => setDetailOutfit(null)}>
+            <Pressable style={[s.sheet, { maxHeight: '80%' }]} onPress={() => {}}>
+              <View style={s.sheetHandle} />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <Text style={s.sheetTitle}>{detailOutfit?.outfitName}</Text>
+                <TouchableOpacity onPress={() => setDetailOutfit(null)} style={{ padding: 8, borderRadius: 20, backgroundColor: '#f3f4f6' }} hitSlop={8}>
+                  <X size={20} color="#374151" />
+                </TouchableOpacity>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {detailOutfit && getPieceItems(detailOutfit).length > 0 ? (
+                  <View style={{ gap: 12 }}>
+                    <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 4 }}>
+                      {getPieceItems(detailOutfit).length} piece{getPieceItems(detailOutfit).length !== 1 ? 's' : ''} in this outfit
+                    </Text>
+                    {getPieceItems(detailOutfit).map(item => (
+                      <View key={item.id} style={s.detailPieceRow}>
+                        <Image source={{ uri: item.image }} style={s.detailPieceImg} resizeMode="cover" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.detailPieceName}>{item.name}</Text>
+                          <Text style={s.detailPieceCat}>{item.category}{item.subCategory ? ` · ${item.subCategory}` : ''}</Text>
+                          {item.colors?.length ? <Text style={s.detailPieceCat}>{item.colors.join(', ')}</Text> : null}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={{ alignItems: 'center', paddingVertical: 32, gap: 8 }}>
+                    <Text style={{ fontSize: 36 }}>👗</Text>
+                    <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' }}>
+                      No piece details available for this outfit
+                    </Text>
+                  </View>
+                )}
               </ScrollView>
             </Pressable>
           </Pressable>
@@ -274,10 +349,12 @@ const s = StyleSheet.create({
   addBtn: {},
   addBtnInner: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100 },
   addBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
-  planRow: {},
   planCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, padding: 14 },
   planName: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
   planType: { fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 },
+  pieceThumb: { width: 70, marginRight: 10, alignItems: 'center' },
+  pieceThumbImg: { width: 70, height: 70, borderRadius: 12, backgroundColor: '#f3f4f6' },
+  pieceThumbName: { fontSize: 10, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', marginTop: 4, textAlign: 'center' },
   emptyDay: { alignItems: 'center', paddingVertical: 24, gap: 8 },
   emptyDayEmoji: { fontSize: 36 },
   emptyDayTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' },
@@ -300,4 +377,8 @@ const s = StyleSheet.create({
   outfitRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
   outfitIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   outfitName: { flex: 1, fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  detailPieceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  detailPieceImg: { width: 60, height: 60, borderRadius: 12, backgroundColor: '#f3f4f6' },
+  detailPieceName: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
+  detailPieceCat: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 },
 });
