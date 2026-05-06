@@ -6,7 +6,8 @@ import {
   KeyboardAvoidingView, Platform, Image, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff } from 'lucide-react-native';
+import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff, Camera } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -42,6 +43,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
   const [profileSaveMsg, setProfileSaveMsg] = useState('');
   const [displayNameOverride, setDisplayNameOverride] = useState('');
   const [detailOutfit, setDetailOutfit] = useState<SavedOutfit | null>(null);
+  const [profilePicUri, setProfilePicUri] = useState<string>('');
 
   const loadData = () => {
     setStatsLoading(true);
@@ -51,7 +53,11 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
       .finally(() => setStatsLoading(false));
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+    const pic = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? '';
+    if (pic) setProfilePicUri(pic);
+  }, []);
 
   // Display name: override from edit, then Google metadata, then email prefix
   const baseDisplayName = user?.user_metadata?.full_name
@@ -68,6 +74,29 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
     setEditNewPw('');
     setProfileSaveMsg('');
     setShowEditProfile(true);
+  };
+
+  const handlePickProfilePic = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Please allow photo library access in your phone settings.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
+    });
+    if (!result.canceled) {
+      const uri = result.assets[0].uri;
+      setProfilePicUri(uri);
+      // Persist to Supabase user metadata
+      try {
+        const { supabase } = await import('../services/supabase');
+        await supabase.auth.updateUser({ data: { avatar_url: uri } });
+      } catch {}
+    }
   };
 
   const handleSaveProfile = async () => {
@@ -157,9 +186,18 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
 
           {/* Avatar + name */}
           <View style={s.avatarSection}>
-            <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={s.avatar}>
-              <Shirt size={42} color="white" strokeWidth={1.5} />
-            </LinearGradient>
+            <TouchableOpacity onPress={handlePickProfilePic} activeOpacity={0.85} style={s.avatarWrap}>
+              {profilePicUri ? (
+                <Image source={{ uri: profilePicUri }} style={s.avatar} />
+              ) : (
+                <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={s.avatar}>
+                  <Shirt size={42} color="white" strokeWidth={1.5} />
+                </LinearGradient>
+              )}
+              <View style={s.avatarCameraBtn}>
+                <Camera size={14} color="white" />
+              </View>
+            </TouchableOpacity>
             <Text style={s.profileName}>{displayName}</Text>
             {!!displayEmail && <Text style={s.profileEmail}>{displayEmail}</Text>}
             <TouchableOpacity style={s.editProfileBtn} activeOpacity={0.8} onPress={openEditProfile}>
@@ -297,7 +335,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
                     onChangeText={setEditCurrentPw}
                     placeholder="Required to change password"
                     placeholderTextColor="#9ca3af"
-                    style={[s.editInput, { flex: 1, borderWidth: 0, padding: 0 }]}
+                    style={[s.editInput, { flex: 1, borderWidth: 0, paddingHorizontal: 0, paddingVertical: 13 }]}
                     secureTextEntry={!showCurrentPw}
                   />
                   <TouchableOpacity onPress={() => setShowCurrentPw(v => !v)} hitSlop={8}>
@@ -312,7 +350,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
                     onChangeText={setEditNewPw}
                     placeholder="Leave blank to keep current"
                     placeholderTextColor="#9ca3af"
-                    style={[s.editInput, { flex: 1, borderWidth: 0, padding: 0 }]}
+                    style={[s.editInput, { flex: 1, borderWidth: 0, paddingHorizontal: 0, paddingVertical: 13 }]}
                     secureTextEntry={!showNewPw}
                   />
                   <TouchableOpacity onPress={() => setShowNewPw(v => !v)} hitSlop={8}>
@@ -471,11 +509,20 @@ const s = StyleSheet.create({
   iconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
   scroll: { paddingHorizontal: 16, paddingTop: 20 },
   avatarSection: { alignItems: 'center', marginBottom: 24, gap: 8 },
-  avatar: {
+  avatarWrap: {
     width: 90, height: 90, borderRadius: 45,
-    alignItems: 'center', justifyContent: 'center',
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35, shadowRadius: 12, elevation: 8, marginBottom: 4,
+  },
+  avatar: {
+    width: 90, height: 90, borderRadius: 45,
+    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+  },
+  avatarCameraBtn: {
+    position: 'absolute', bottom: 0, right: 0,
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: '#f8c0c8', alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: 'white',
   },
 
   profileName: { fontSize: 24, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
@@ -548,7 +595,8 @@ const s = StyleSheet.create({
   pwRow: {
     flexDirection: 'row', alignItems: 'center',
     borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 12,
-    paddingHorizontal: 14, paddingVertical: 13, backgroundColor: '#f9fafb', gap: 8,
+    paddingHorizontal: 14, paddingVertical: 0, backgroundColor: '#f9fafb', gap: 8,
+    minHeight: 50,
   },
   profileSaveErr: {
     fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#dc2626',

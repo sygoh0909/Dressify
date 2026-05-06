@@ -9,7 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { addFavourite } from '../services/api';
-import { OUTFIT_OCCASIONS } from '../constants/wardrobe';
+import { OUTFIT_OCCASIONS, COLORS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
 const { width } = Dimensions.get('window');
@@ -49,18 +49,98 @@ const CAT_SLOT: Record<string, SlotKey> = {
 };
 
 // ── Client-side outfit builder ─────────────────────────────────
-function buildOutfits(items: ClothingItem[], maxOutfits = MAX_OUTFITS): ClothingItem[][] {
+const OCCASION_MAP: Record<string, string[]> = {
+  'Casual':     ['Casual', 'Weekend', 'Travel'],
+  'Formal':     ['Work/Office', 'Formal'],
+  'Party':      ['Party', 'Evening Out'],
+  'Date Night': ['Date Night', 'Evening Out'],
+  'Workout':    ['Workout'],
+};
+
+const COLOR_SIMILAR: Record<string, string[]> = {
+  'Pink':     ['Red', 'Lavender', 'White'],
+  'Red':      ['Pink', 'Orange', 'Brown'],
+  'Orange':   ['Red', 'Yellow', 'Brown'],
+  'Yellow':   ['Orange', 'Beige', 'White'],
+  'Green':    ['Blue', 'Beige', 'White'],
+  'Blue':     ['Navy', 'Green', 'Gray'],
+  'Navy':     ['Blue', 'Gray', 'Black'],
+  'Purple':   ['Lavender', 'Pink', 'Navy'],
+  'Lavender': ['Purple', 'Pink', 'White'],
+  'Beige':    ['White', 'Brown', 'Yellow'],
+  'Brown':    ['Beige', 'Orange', 'Black'],
+  'Gray':     ['Black', 'White', 'Navy'],
+  'Black':    ['Gray', 'Navy', 'White'],
+  'White':    ['Beige', 'Gray', 'Lavender'],
+};
+
+function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
+  if (!occasions.length) return true;
+  if (!item.occasions?.length) return true;
+  const allowed = occasions.flatMap(o => OCCASION_MAP[o] ?? [o]);
+  return item.occasions.some(oc => allowed.includes(oc));
+}
+
+interface BuildResult {
+  outfits: ClothingItem[][];
+  noColorMatch: boolean;
+  suggestedColors: string[];
+  noOccasionMatch: boolean;
+}
+
+function buildOutfits(
+  items: ClothingItem[],
+  occasions: string[] = [],
+  colors: string[] = [],
+  maxOutfits = MAX_OUTFITS,
+): BuildResult {
+  // ── Occasion filter ─────────────────────────────────────────────
+  const occasionFiltered = occasions.length
+    ? items.filter(i => itemMatchesOccasion(i, occasions))
+    : items;
+  const noOccasionMatch = occasions.length > 0 &&
+    occasionFiltered.filter(i => i.occasions?.length).length === 0;
+  const pool = occasionFiltered.length >= 2 ? occasionFiltered : items;
+
+  // ── Colour filter ───────────────────────────────────────────────
+  let colorPool = pool;
+  let noColorMatch = false;
+  let suggestedColors: string[] = [];
+
+  if (colors.length) {
+    const strict = pool.filter(i => i.colors?.some(c => colors.includes(c)));
+    if (strict.length < 2) {
+      noColorMatch = true;
+      const similar = colors.flatMap(c => COLOR_SIMILAR[c] ?? []);
+      const inWardrobe = new Set(pool.flatMap(i => i.colors ?? []));
+      suggestedColors = [...new Set(similar.filter(c => inWardrobe.has(c)))].slice(0, 4);
+      // Don't filter — use occasion pool so we still show something
+    } else {
+      colorPool = strict;
+    }
+  }
+
+  // ── Sort buckets — colour matches first ─────────────────────────
+  const sortBucket = (arr: ClothingItem[]) => {
+    const withScore = arr.map(i => ({
+      i,
+      score: colors.length ? (i.colors?.filter(c => colors.includes(c)).length ?? 0) : 0,
+    }));
+    withScore.sort((a, b) => b.score - a.score || Math.random() - 0.5);
+    return withScore.map(x => x.i);
+  };
+
   const buckets: Record<string, ClothingItem[]> = {};
-  for (const item of items) {
+  for (const item of colorPool) {
     const slot = CAT_SLOT[item.category] ?? 'other';
     (buckets[slot] ??= []).push(item);
   }
-  const shuffle = (arr: ClothingItem[]) => [...arr].sort(() => Math.random() - 0.5);
-  const tops    = shuffle(buckets.top      ?? []);
-  const bottoms = shuffle(buckets.bottom   ?? []);
-  const dresses = shuffle(buckets.full     ?? []);
-  const shoes   = shuffle(buckets.shoes    ?? []);
-  const bags    = shuffle(buckets.bag      ?? []);
+
+  const tops    = sortBucket(buckets.top      ?? []);
+  const bottoms = sortBucket(buckets.bottom   ?? []);
+  const dresses = sortBucket(buckets.full     ?? []);
+  const shoes   = sortBucket(buckets.shoes    ?? []);
+  const bags    = sortBucket(buckets.bag      ?? []);
 
   const results: ClothingItem[][] = [];
   const used = new Set<string>();
@@ -90,7 +170,7 @@ function buildOutfits(items: ClothingItem[], maxOutfits = MAX_OUTFITS): Clothing
     if (results.length >= maxOutfits) break;
   }
   if (results.length === 0 && items.length > 0) add(items.slice(0, 3));
-  return results.slice(0, maxOutfits);
+  return { outfits: results.slice(0, maxOutfits), noColorMatch, suggestedColors, noOccasionMatch };
 }
 
 // ── Outfit card ────────────────────────────────────────────────
@@ -290,8 +370,10 @@ export function OutfitRecommendationsSwipe({
   const [currentIdx, setCurrentIdx] = useState(persistedIdx);
   const [liked, setLiked]           = useState<RecommendedOutfit[]>(persistedLiked);
   const [selOccasions, setSelOccasions] = useState<string[]>([]);
+  const [selColors, setSelColors]   = useState<string[]>([]);
   const [queue, setQueue]           = useState<RecommendedOutfit[]>(persistedQueue);
   const [loadError, setLoadError]   = useState<string | null>(null);
+  const [filterWarning, setFilterWarning] = useState<{ type: 'color' | 'occasion'; suggested: string[] } | null>(null);
 
   // Date picker for "Save to Calendar"
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -346,10 +428,19 @@ export function OutfitRecommendationsSwipe({
     },
   })).current;
 
-  const toggle = (arr: string[], set: (v: string[]) => void, val: string) =>
+  const toggle = (arr: string[], set: (v: string[]) => void, val: string) => {
+    setFilterWarning(null);
     set(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
+  };
 
-  const NAMES = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look'];
+  const OCCASION_NAMES: Record<string, string[]> = {
+    'Casual':     ['Weekend Casual', 'Everyday Chic', 'Street Style', 'Fresh Look', 'Easy Everyday'],
+    'Formal':     ['Office Chic', 'Power Look', 'Smart Formal', 'Polished Style', 'Work Ready'],
+    'Party':      ['Party Ready', 'Night Out', 'Festive Look', 'Stand Out', 'Glam Up'],
+    'Date Night': ['Date Night Look', 'Romantic Vibes', 'Evening Elegance', 'Soft Glam', 'Night In Style'],
+    'Workout':    ['Active Look', 'Gym Ready', 'Sport Mode', 'Move & Groove', 'Fit & Fresh'],
+  };
+  const DEFAULT_NAMES = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look'];
 
   const startQueue = (outfits: RecommendedOutfit[]) => {
     stateRef.current = { currentIdx: 0, queue: outfits, liked: [], phase: 'swiping' };
@@ -359,12 +450,23 @@ export function OutfitRecommendationsSwipe({
 
   const handleStart = () => {
     setLoadError(null);
-    const rawOutfits = buildOutfits(clothingItems);
-    if (!rawOutfits.length) { setLoadError('Add at least 2 wardrobe items first.'); return; }
-    startQueue(rawOutfits.map((pieces, i) => ({
+    setFilterWarning(null);
+    const result = buildOutfits(clothingItems, selOccasions, selColors);
+    if (!result.outfits.length) { setLoadError('Add at least 2 wardrobe items first.'); return; }
+    if (result.noColorMatch) {
+      setFilterWarning({ type: 'color', suggested: result.suggestedColors });
+      return;
+    }
+    if (result.noOccasionMatch) {
+      setFilterWarning({ type: 'occasion', suggested: [] });
+      return;
+    }
+    const occasion = selOccasions[0] ?? 'Casual';
+    const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
+    startQueue(result.outfits.map((pieces, i) => ({
       id: String(i + 1),
-      name: NAMES[i % NAMES.length],
-      occasion: selOccasions[0] ?? 'Casual',
+      name: namePool[i % namePool.length],
+      occasion,
       itemIds: pieces.map(p => p.id),
       pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
     })));
@@ -392,18 +494,12 @@ export function OutfitRecommendationsSwipe({
       <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
-          <View style={s.headerTitleWrap}>
-            <Text style={s.headerTitle}>Outfit Recs</Text>
-            <Text style={s.headerSub}>Styled from your wardrobe</Text>
-          </View>
+          <Text style={s.headerTitle}>Outfit Recs</Text>
           <View style={{ width: 40 }} />
         </View>
 
         <ScrollView contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
           <View style={s.filterHero}>
-            <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.filterIcon}>
-              <Sparkles size={28} color="white" />
-            </LinearGradient>
             <Text style={s.filterTitle}>Personalise Your Suggestions</Text>
             <Text style={s.filterSub}>{'Select filters or skip to surprise yourself ✨'}</Text>
           </View>
@@ -426,6 +522,68 @@ export function OutfitRecommendationsSwipe({
 
           {loadError && <View style={s.errorBanner}><Text style={s.errorBannerTxt}>{loadError}</Text></View>}
 
+          {filterWarning && (
+            <View style={s.filterWarnBox}>
+              {filterWarning.type === 'color' ? (
+                <>
+                  <Text style={s.filterWarnTitle}>No matching items found</Text>
+                  <Text style={s.filterWarnSub}>
+                    None of your wardrobe items are tagged with {selColors.join(', ')}.
+                  </Text>
+                  {filterWarning.suggested.length > 0 && (
+                    <>
+                      <Text style={[s.filterWarnSub, { marginTop: 6 }]}>
+                        Similar colours in your wardrobe:
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                        {filterWarning.suggested.map(c => {
+                          const col = COLORS.find(x => x.name === c);
+                          return (
+                            <TouchableOpacity
+                              key={c}
+                              onPress={() => { setSelColors([c]); setFilterWarning(null); }}
+                              style={s.filterWarnChip}
+                              activeOpacity={0.8}
+                            >
+                              {col && <View style={[s.filterWarnDot, { backgroundColor: col.value, borderColor: col.value === '#FFFFFF' ? '#e5e7eb' : col.value }]} />}
+                              <Text style={s.filterWarnChipTxt}>{c}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Text style={s.filterWarnTitle}>No items tagged for this occasion</Text>
+                  <Text style={s.filterWarnSub}>
+                    None of your clothes are tagged for {selOccasions.join(', ')}. Tag items when adding them to get better results.
+                  </Text>
+                </>
+              )}
+              <TouchableOpacity
+                onPress={() => {
+                  setFilterWarning(null);
+                  const result = buildOutfits(clothingItems, [], []);
+                  const occasion = selOccasions[0] ?? 'Casual';
+                  const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
+                  startQueue(result.outfits.map((pieces, i) => ({
+                    id: String(i + 1),
+                    name: namePool[i % namePool.length],
+                    occasion,
+                    itemIds: pieces.map(p => p.id),
+                    pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
+                  })));
+                }}
+                style={s.filterWarnShowBtn}
+                activeOpacity={0.8}
+              >
+                <Text style={s.filterWarnShowTxt}>Show suggestions anyway</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           <Text style={s.filterSectionLabel}>Occasion (optional)</Text>
           <View style={s.chipRow}>
             {OUTFIT_OCCASIONS.map(o => {
@@ -440,7 +598,35 @@ export function OutfitRecommendationsSwipe({
             })}
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 12, marginTop: 36 }}>
+          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Colour Preference (optional)</Text>
+          <View style={s.colorFilterRow}>
+            {COLORS.map(c => {
+              const active = selColors.includes(c.name);
+              return (
+                <TouchableOpacity
+                  key={c.name}
+                  onPress={() => toggle(selColors, setSelColors, c.name)}
+                  style={s.colorFilterItem}
+                  activeOpacity={0.8}
+                >
+                  <View style={[
+                    s.colorFilterCircle,
+                    { backgroundColor: c.value, borderColor: c.value === '#FFFFFF' ? '#e5e7eb' : c.value },
+                    active && s.colorFilterCircleActive,
+                  ]}>
+                    {active && (
+                      <View style={s.colorFilterCheck}>
+                        <Text style={{ color: c.value === '#FFFFFF' || c.value === '#FBBF24' ? '#374151' : 'white', fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold' }}>✓</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={[s.colorFilterLabel, active && s.colorFilterLabelActive]} numberOfLines={1}>{c.name}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 12, marginTop: 28 }}>
             <TouchableOpacity onPress={handleStart} disabled={!hasEnoughItems} activeOpacity={0.85} style={{ flex: 1 }}>
               <LinearGradient
                 colors={hasEnoughItems ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
@@ -454,7 +640,7 @@ export function OutfitRecommendationsSwipe({
               </LinearGradient>
             </TouchableOpacity>
             {hasEnoughItems && (
-              <TouchableOpacity onPress={() => { setSelOccasions([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
+              <TouchableOpacity onPress={() => { setSelOccasions([]); setSelColors([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
                 <Text style={s.skipBtnTxt}>Surprise Me</Text>
               </TouchableOpacity>
             )}
@@ -473,10 +659,7 @@ export function OutfitRecommendationsSwipe({
       <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
-          <View style={s.headerTitleWrap}>
-            <Text style={s.headerTitle}>Outfit Recs</Text>
-            <Text style={s.headerSub}>Styled from your wardrobe</Text>
-          </View>
+          <Text style={s.headerTitle}>Outfit Recs</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -541,10 +724,7 @@ export function OutfitRecommendationsSwipe({
           <TouchableOpacity onPress={() => { setPhase('filter'); stateRef.current.phase = 'filter'; }} style={s.iconBtn} hitSlop={8}>
             <ChevronLeft size={22} color="#c26b7a" />
           </TouchableOpacity>
-          <View style={s.headerTitleWrap}>
-            <Text style={s.headerTitle}>Outfit Recs</Text>
-            <Text style={s.headerSub}>{currentIdx + 1} of {queue.length} suggestions</Text>
-          </View>
+          <Text style={s.headerTitle}>Outfit Recs</Text>
           <TouchableOpacity onPress={() => { setPhase('filter'); stateRef.current.phase = 'filter'; }} style={s.iconBtn} hitSlop={8}>
             <Sliders size={20} color="#c26b7a" />
           </TouchableOpacity>
@@ -614,13 +794,11 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 14, backgroundColor: 'white',
+    paddingHorizontal: 16, paddingVertical: 16, backgroundColor: 'white',
     borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 3,
   },
-  headerTitleWrap: { alignItems: 'center', gap: 1 },
-  headerTitle: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
-  headerSub:   { fontSize: 11, fontFamily: 'PlusJakartaSans_500Medium', color: '#9ca3af' },
+  headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   iconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f9f1f3' },
 
   dotRow: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 12 },
@@ -668,14 +846,13 @@ const s = StyleSheet.create({
   skipBtnTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
 
   filterScroll: { padding: 24, paddingBottom: 80 },
-  filterHero:   { alignItems: 'center', paddingBottom: 24, gap: 12 },
-  filterIcon:   { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  filterTitle:  { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e' },
+  filterHero:   { alignItems: 'center', paddingBottom: 24, gap: 8 },
+  filterTitle:  { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e', textAlign: 'center' },
   filterSub:    { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
   filterSectionLabel: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151', marginBottom: 10 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip:    { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6' },
-  chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center' },
 
   photoBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: 14, marginBottom: 14, borderWidth: 1.5 },
   photoBannerOk:      { backgroundColor: '#f9f1f3', borderColor: '#f8c0c8' },
@@ -713,4 +890,38 @@ const s = StyleSheet.create({
   sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },
   sheetTitle:  { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827', marginBottom: 6 },
   sheetSub:    { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280' },
+
+  filterWarnBox: {
+    backgroundColor: '#fff8f0', borderRadius: 16, padding: 16,
+    borderWidth: 1.5, borderColor: '#fed7aa', marginBottom: 16, gap: 4,
+  },
+  filterWarnTitle: { fontSize: 14, fontFamily: 'PlusJakartaSans_700Bold', color: '#92400e' },
+  filterWarnSub:   { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#78350f' },
+  filterWarnChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 100,
+    backgroundColor: 'white', borderWidth: 1.5, borderColor: '#fed7aa',
+  },
+  filterWarnDot:     { width: 12, height: 12, borderRadius: 6, borderWidth: 1 },
+  filterWarnChipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#92400e' },
+  filterWarnShowBtn: {
+    marginTop: 10, alignSelf: 'flex-start',
+    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 100,
+    backgroundColor: '#f97316',
+  },
+  filterWarnShowTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+
+  colorFilterRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  colorFilterItem: { alignItems: 'center', gap: 4, width: (width - 48 - 60) / 7 },
+  colorFilterCircle: {
+    width: 34, height: 34, borderRadius: 17, borderWidth: 2,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  colorFilterCircleActive: {
+    borderWidth: 3, borderColor: '#374151',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.18, shadowRadius: 4, elevation: 4,
+  },
+  colorFilterCheck: { alignItems: 'center', justifyContent: 'center' },
+  colorFilterLabel: { fontSize: 8, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
+  colorFilterLabelActive: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold' },
 });

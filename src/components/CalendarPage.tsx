@@ -6,7 +6,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
-import { getSavedOutfits, getFavourites } from '../services/api';
+import { getSavedOutfits, getFavourites, scheduleOutfit, getCalendarEvents, deleteCalendarEvent } from '../services/api';
 import type { SavedOutfit } from '../services/api';
 import type { ClothingItem } from '../../App';
 
@@ -18,7 +18,7 @@ interface CalendarPageProps {
   onPlansChange?: (plans: OutfitPlan[]) => void;
 }
 
-interface OutfitPlan { date: string; outfitName: string; outfitType: 'saved' | 'favorite'; itemIds?: string[]; }
+interface OutfitPlan { id?: string; date: string; outfitName: string; outfitType: 'saved' | 'favorite'; itemIds?: string[]; }
 
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAY_LABELS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -37,37 +37,56 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
   const [favOutfits, setFavOutfits] = useState<SavedOutfit[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const setPlans = (updater: OutfitPlan[] | ((p: OutfitPlan[]) => OutfitPlan[])) => {
-    setPlansLocal(prev => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      onPlansChange?.(next);
-      return next;
-    });
+  const setPlans = (next: OutfitPlan[]) => {
+    setPlansLocal(next);
+    onPlansChange?.(next);
   };
 
+  // Load saved outfits, favourites, and calendar events from backend on mount
   useEffect(() => {
-    Promise.all([getSavedOutfits(), getFavourites()])
-      .then(([s, f]) => { setSavedOutfits(s); setFavOutfits(f); })
+    Promise.all([getSavedOutfits(), getFavourites(), getCalendarEvents()])
+      .then(([s, f, events]) => {
+        setSavedOutfits(s);
+        setFavOutfits(f);
+        if (events.length > 0) {
+          const loaded: OutfitPlan[] = events.map((e: any) => ({
+            id: e.id,
+            date: e.date,
+            outfitName: e.outfitName,
+            outfitType: e.outfitType as 'saved' | 'favorite',
+            itemIds: e.itemIds ?? [],
+          }));
+          setPlans(loaded);
+        }
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
-  // Auto-assign outfit if routed in from another screen
+  // Auto-assign outfit if routed in from another screen (e.g. from recommendations)
   useEffect(() => {
     if (!outfitToSchedule) return;
     const name = outfitToSchedule.name ?? outfitToSchedule.outfitName ?? 'My Outfit';
     const itemIds = outfitToSchedule.itemIds ?? [];
     const targetDate: string = outfitToSchedule.selectedDate ?? todayKey;
 
-    // Navigate calendar to the target month
     const [y, m] = targetDate.split('-').map(Number);
     setCurrent(new Date(y, m - 1, 1));
     setSelectedDate(targetDate);
 
-    setPlans(p => {
-      const filtered = p.filter(x => x.date !== targetDate);
-      return [...filtered, { date: targetDate, outfitName: name, outfitType: 'favorite', itemIds }];
-    });
+    scheduleOutfit({ date: targetDate, outfitName: name, outfitType: 'favorite', itemIds })
+      .then(saved => {
+        setPlans([
+          ...plans.filter(x => x.date !== targetDate),
+          { id: saved.id, date: targetDate, outfitName: name, outfitType: 'favorite', itemIds },
+        ]);
+      })
+      .catch(() => {
+        setPlans([
+          ...plans.filter(x => x.date !== targetDate),
+          { date: targetDate, outfitName: name, outfitType: 'favorite', itemIds },
+        ]);
+      });
   }, [outfitToSchedule]);
 
   const year = current.getFullYear();
@@ -82,14 +101,31 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
 
   const assignOutfit = (outfit: SavedOutfit, type: 'saved' | 'favorite') => {
     if (!selectedDate) return;
-    setPlans(p => {
-      const filtered = p.filter(x => x.date !== selectedDate);
-      return [...filtered, { date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds }];
-    });
+    // Remove any existing plan for this date first (delete from backend)
+    const existing = plans.find(x => x.date === selectedDate);
+    if (existing?.id) deleteCalendarEvent(existing.id).catch(() => {});
+
+    scheduleOutfit({ date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds })
+      .then(saved => {
+        setPlans([
+          ...plans.filter(x => x.date !== selectedDate),
+          { id: saved.id, date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds },
+        ]);
+      })
+      .catch(() => {
+        setPlans([
+          ...plans.filter(x => x.date !== selectedDate),
+          { date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds },
+        ]);
+      });
     setShowPicker(false);
   };
 
-  const removePlan = (date: string) => setPlans(p => p.filter(x => x.date !== date));
+  const removePlan = (date: string) => {
+    const plan = plans.find(x => x.date === date);
+    if (plan?.id) deleteCalendarEvent(plan.id).catch(() => {});
+    setPlans(plans.filter(x => x.date !== date));
+  };
 
   const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   while (cells.length % 7 !== 0) cells.push(null);

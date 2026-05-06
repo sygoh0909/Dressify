@@ -504,11 +504,11 @@ const styles = StyleSheet.create({
 
   header: {
     backgroundColor: 'white', flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14,
+    justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 16,
     borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
   },
-  headerTitle: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   hBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
 
   canvas: {
@@ -557,8 +557,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#f3f4f6', flexDirection: 'row', alignItems: 'center', gap: 4,
   },
   catPillActive: { backgroundColor: '#f8c0c8', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6, elevation: 4 },
-  catPillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
-  catPillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  catPillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center' },
+  catPillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white', textAlign: 'center' },
   catDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#10B981' },
   catCount: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#e5e7eb', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   catCountActive: { backgroundColor: 'rgba(255,255,255,0.35)' },

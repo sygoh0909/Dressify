@@ -492,7 +492,18 @@ function SingleAddPage({
     setQualityIssues([]);
     try {
       const result = await analyzeImage(uri);
-      if (!result.visibilityOk && result.visibilityMessage) setVisibilityWarning(result.visibilityMessage);
+      const msg = result.visibilityMessage?.toLowerCase() ?? '';
+      const personDetected = !result.visibilityOk && (
+        msg.includes('person') || msg.includes('model') || msg.includes('human') ||
+        msg.includes('face') || msg.includes('body') || msg.includes('worn')
+      );
+      if (!result.visibilityOk && result.visibilityMessage) {
+        setVisibilityWarning(
+          personDetected
+            ? 'It looks like someone is wearing this item. Please take a photo of the clothing on its own for best results.'
+            : result.visibilityMessage
+        );
+      }
       if (result.qualityIssues.length > 0) setQualityIssues(result.qualityIssues);
       const detected = result.item.category
         ? CATEGORIES.find(c => c.toLowerCase() === result.item.category!.toLowerCase())
@@ -606,12 +617,6 @@ function SingleAddPage({
           {imageUri ? (
             <View style={s.imgPreview}>
               <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
-              {bgRemoving && (
-                <View style={s.imgLoadingOverlay}>
-                  <ActivityIndicator size="large" color="white" />
-                  <Text style={s.imgLoadingTxt}>Removing background…</Text>
-                </View>
-              )}
               <TouchableOpacity style={s.retakeBtn} onPress={handleRetakePhoto} activeOpacity={0.8}>
                 <RefreshCw size={13} color="white" />
                 <Text style={s.retakeBtnTxt}>Change Photo</Text>
@@ -757,7 +762,9 @@ function SingleAddPage({
                 ? <><ActivityIndicator size="small" color="white" /><Text style={s.saveBtnTxt}>Saving…</Text></>
                 : saved
                   ? <><Check size={20} color="white" strokeWidth={3} /><Text style={s.saveBtnTxt}>{isEdit ? 'Updated!' : 'Saved!'}</Text></>
-                  : <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>{isEdit ? 'Save Changes' : 'Add to Wardrobe'}</Text>}
+                  : bgRemoving && name.trim() && category
+                    ? <><ActivityIndicator size="small" color="#9ca3af" /><Text style={[s.saveBtnTxt, { color: '#9ca3af' }]}>Processing image…</Text></>
+                    : <Text style={[s.saveBtnTxt, !canSave && { color: '#9ca3af' }]}>{isEdit ? 'Save Changes' : 'Add to Wardrobe'}</Text>}
             </LinearGradient>
           </TouchableOpacity>
         </ScrollView>

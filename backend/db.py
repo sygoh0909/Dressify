@@ -10,18 +10,20 @@ Run backend/schema.sql in the Supabase SQL editor to create the tables.
 import os
 from supabase import create_client, Client
 
-_client: Client | None = None
+_URL: str = ""
+_KEY: str = ""
 
 
 def _db() -> Client:
-    global _client
-    if _client is None:
-        url = os.environ.get("SUPABASE_URL", "")
-        key = os.environ.get("SUPABASE_KEY", "")
-        if not url or not key:
+    global _URL, _KEY
+    if not _URL:
+        _URL = os.environ.get("SUPABASE_URL", "")
+        _KEY = os.environ.get("SUPABASE_KEY", "")
+        if not _URL or not _KEY:
             raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set")
-        _client = create_client(url, key)
-    return _client
+    # Fresh client per call — avoids stale HTTP/2 connections being reused
+    # after Supabase's idle-timeout closes the server-side stream.
+    return create_client(_URL, _KEY)
 
 
 # ── Wardrobe ──────────────────────────────────────────────────────────────────
@@ -92,6 +94,30 @@ def delete_favourite(fav_id: str, user_id: str) -> None:
 
 def save_calendar_event(event: dict) -> dict:
     res = _db().table("calendar_events").insert(event).execute()
+    return res.data[0] if res.data else event
+
+
+def get_calendar_events(user_id: str) -> list[dict]:
+    res = (
+        _db().table("calendar_events")
+        .select("*")
+        .eq("userId", user_id)
+        .order("date", desc=False)
+        .execute()
+    )
+    return res.data or []
+
+
+def delete_calendar_event(event_id: str, user_id: str) -> None:
+    _db().table("calendar_events").delete().eq("id", event_id).eq("userId", user_id).execute()
+
+
+def upsert_calendar_event(event: dict) -> dict:
+    db = _db()
+    # Delete any existing event for this user+date before inserting (safe upsert)
+    db.table("calendar_events").delete() \
+      .eq("userId", event["userId"]).eq("date", event["date"]).execute()
+    res = db.table("calendar_events").insert(event).execute()
     return res.data[0] if res.data else event
 
 

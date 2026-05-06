@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 import uuid
 from datetime import datetime, timezone
 
 from auth import get_user_id
-from db import save_calendar_event
+from db import upsert_calendar_event, get_calendar_events, delete_calendar_event
 
 router = APIRouter()
 
@@ -14,6 +14,7 @@ class ScheduleRequest(BaseModel):
     date: str
     outfitName: str
     outfitType: str
+    itemIds: Optional[List[str]] = None
     notes: Optional[str] = None
 
 
@@ -25,8 +26,21 @@ def schedule(req: ScheduleRequest, user_id: str = Depends(get_user_id)):
         "date": req.date,
         "outfitName": req.outfitName,
         "outfitType": req.outfitType,
+        "itemIds": req.itemIds or [],
         "notes": req.notes,
         "createdAt": datetime.now(timezone.utc).isoformat(),
     }
-    save_calendar_event(event)
-    return {"success": True, "event": event}
+    saved = upsert_calendar_event(event)
+    return {"success": True, "event": saved}
+
+
+@router.get("")
+def list_events(user_id: str = Depends(get_user_id)):
+    events = get_calendar_events(user_id)
+    return {"success": True, "events": events}
+
+
+@router.delete("/{event_id}")
+def remove_event(event_id: str, user_id: str = Depends(get_user_id)):
+    delete_calendar_event(event_id, user_id)
+    return {"success": True}

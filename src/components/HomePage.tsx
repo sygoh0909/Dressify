@@ -438,8 +438,8 @@ const s = StyleSheet.create({
     shadowColor: '#f8c0c8',
     shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6, elevation: 4,
   },
-  pillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
-  pillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  pillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center' },
+  pillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white', textAlign: 'center' },
 
   countTxt: { fontSize: 13, color: '#6b7280', fontFamily: 'PlusJakartaSans_400Regular', paddingHorizontal: 16, paddingBottom: 8 },
 

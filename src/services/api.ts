@@ -237,10 +237,17 @@ export async function uploadCompositeImage(base64: string, mimeType: string): Pr
 }
 
 // ── Calendar ──────────────────────────────────────────────────────
-export const scheduleOutfit = (event: { date: string; outfitName: string; outfitType: string; notes?: string }) =>
+export const scheduleOutfit = (event: { date: string; outfitName: string; outfitType: string; itemIds?: string[]; notes?: string }) =>
   apiFetch<{ success: boolean; event: any }>('calendar/schedule', {
     method: 'POST', body: JSON.stringify(event),
   }).then(r => r.event);
+
+export const getCalendarEvents = () =>
+  apiFetch<{ success: boolean; events: any[] }>('calendar')
+    .then(r => r.events);
+
+export const deleteCalendarEvent = (id: string) =>
+  apiFetch<{ success: boolean }>(`calendar/${id}`, { method: 'DELETE' });
 
 // ── Preferences ───────────────────────────────────────────────────
 export const saveUserPreferences = (prefs: { styles: string[]; colors: string[] }) =>
