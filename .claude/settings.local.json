@@ -25,7 +25,14 @@
       "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('main:', d.get\\('main'\\)\\)\")",
       "Bash(python *)",
       "Bash(python3 *)",
-      "Bash(node *)"
+      "Bash(node *)",
+      "Bash(where inkscape *)",
+      "Bash(where rsvg-convert *)",
+      "Bash(where magick *)",
+      "Bash(npm install *)",
+      "Bash(cp /tmp/dressify_final.png C:/Users/shuyi/dressify-app/assets/icon.png)",
+      "Bash(cp /tmp/dressify_final.png C:/Users/shuyi/dressify-app/assets/favicon.png)",
+      "Bash(cp /tmp/dressify_final.png C:/Users/shuyi/dressify-app/assets/splash-icon.png)"
     ]
   }
 }

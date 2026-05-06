@@ -117,7 +117,12 @@ def upsert_calendar_event(event: dict) -> dict:
     # Delete any existing event for this user+date before inserting (safe upsert)
     db.table("calendar_events").delete() \
       .eq("userId", event["userId"]).eq("date", event["date"]).execute()
-    res = db.table("calendar_events").insert(event).execute()
+    # Try inserting with itemIds first; if the column doesn't exist yet, retry without it
+    try:
+        res = db.table("calendar_events").insert(event).execute()
+    except Exception:
+        row = {k: v for k, v in event.items() if k != "itemIds"}
+        res = _db().table("calendar_events").insert(row).execute()
     return res.data[0] if res.data else event
 
 

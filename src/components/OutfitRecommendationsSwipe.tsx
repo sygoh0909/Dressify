@@ -74,11 +74,47 @@ const COLOR_SIMILAR: Record<string, string[]> = {
   'White':    ['Beige', 'Gray', 'Lavender'],
 };
 
+// Subcategories (exact values from wardrobe.ts SUB_CATEGORIES) excluded per occasion
+const OCCASION_EXCLUDED_SUBCATS: Record<string, string[]> = {
+  // Formal/work: no casualwear or activewear
+  'Formal':     ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
+  // Party: no activewear/lounge
+  'Party':      ['Joggers', 'Leggings', 'Hoodie'],
+  // Date Night: nothing casual/sporty
+  'Date Night': ['Shorts', 'Joggers', 'Leggings', 'Hoodie', 'T-Shirt', 'Tank Top'],
+  'Casual':     [],
+  'Workout':    [],
+};
+
+// For Workout we whitelist — only these subcategories are appropriate
+const WORKOUT_ALLOWED_SUBCATS = new Set([
+  'T-Shirt', 'Tank Top', 'Hoodie', 'Shorts', 'Leggings', 'Joggers', 'Sneakers',
+]);
+// If item has no subCategory, allow these categories for Workout
+const WORKOUT_ALLOWED_CATS = new Set(['Tops', 'Bottoms', 'Shoes', 'Bags', 'Accessories']);
+
 function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
   if (!occasions.length) return true;
   if (!item.occasions?.length) return true;
   const allowed = occasions.flatMap(o => OCCASION_MAP[o] ?? [o]);
   return item.occasions.some(oc => allowed.includes(oc));
+}
+
+function itemSuitsOccasion(item: ClothingItem, occasions: string[]): boolean {
+  if (!occasions.length) return true;
+  for (const occ of occasions) {
+    if (occ === 'Workout') {
+      if (item.subCategory) {
+        if (!WORKOUT_ALLOWED_SUBCATS.has(item.subCategory)) return false;
+      } else if (!WORKOUT_ALLOWED_CATS.has(item.category)) {
+        return false;
+      }
+    } else {
+      const excluded = OCCASION_EXCLUDED_SUBCATS[occ] ?? [];
+      if (item.subCategory && excluded.includes(item.subCategory)) return false;
+    }
+  }
+  return true;
 }
 
 interface BuildResult {
@@ -94,13 +130,20 @@ function buildOutfits(
   colors: string[] = [],
   maxOutfits = MAX_OUTFITS,
 ): BuildResult {
-  // ── Occasion filter ─────────────────────────────────────────────
-  const occasionFiltered = occasions.length
-    ? items.filter(i => itemMatchesOccasion(i, occasions))
+  // ── Garment-type filter (hard rules, independent of user tags) ──
+  const garmentFiltered = occasions.length
+    ? items.filter(i => itemSuitsOccasion(i, occasions))
     : items;
+  // Fall back to full wardrobe if rules eliminate too many items
+  const afterGarment = garmentFiltered.length >= 2 ? garmentFiltered : items;
+
+  // ── Occasion tag filter ──────────────────────────────────────────
+  const occasionFiltered = occasions.length
+    ? afterGarment.filter(i => itemMatchesOccasion(i, occasions))
+    : afterGarment;
   const noOccasionMatch = occasions.length > 0 &&
     occasionFiltered.filter(i => i.occasions?.length).length === 0;
-  const pool = occasionFiltered.length >= 2 ? occasionFiltered : items;
+  const pool = occasionFiltered.length >= 2 ? occasionFiltered : afterGarment;
 
   // ── Colour filter ───────────────────────────────────────────────
   let colorPool = pool;
@@ -695,12 +738,22 @@ export function OutfitRecommendationsSwipe({
             </View>
           )}
 
-          <TouchableOpacity onPress={handleStart} activeOpacity={0.85} style={{ marginTop: 24 }}>
-            <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.startBtn}>
-              <Sparkles size={18} color="white" />
-              <Text style={s.startBtnTxt}>Get New Suggestions</Text>
-            </LinearGradient>
-          </TouchableOpacity>
+          <View style={{ gap: 12, marginTop: 24 }}>
+            <TouchableOpacity onPress={handleStart} activeOpacity={0.85}>
+              <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.startBtn}>
+                <Sparkles size={18} color="white" />
+                <Text style={s.startBtnTxt}>Get New Suggestions</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => { setPhase('filter'); stateRef.current.phase = 'filter'; }}
+              activeOpacity={0.8}
+              style={s.changeFiltersBtn}
+            >
+              <Sliders size={16} color="#c4929a" />
+              <Text style={s.changeFiltersTxt}>Change Filters</Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
@@ -910,6 +963,13 @@ const s = StyleSheet.create({
     backgroundColor: '#f97316',
   },
   filterWarnShowTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+
+  changeFiltersBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    paddingVertical: 14, borderRadius: 100,
+    backgroundColor: '#f9f1f3', borderWidth: 1.5, borderColor: '#f8c0c8',
+  },
+  changeFiltersTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
 
   colorFilterRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   colorFilterItem: { alignItems: 'center', gap: 4, width: (width - 48 - 60) / 7 },

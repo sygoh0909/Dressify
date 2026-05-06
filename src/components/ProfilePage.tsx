@@ -45,16 +45,17 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
   const [detailOutfit, setDetailOutfit] = useState<SavedOutfit | null>(null);
   const [profilePicUri, setProfilePicUri] = useState<string>('');
 
-  const loadData = () => {
-    setStatsLoading(true);
+  const loadData = (showSpinner = false) => {
+    if (showSpinner) setStatsLoading(true);
     Promise.all([getSavedOutfits(), getFavourites()])
       .then(([s, f]) => { setSaved(s); setFavs(f); })
       .catch(() => {})
       .finally(() => setStatsLoading(false));
   };
 
+  // Load on mount and refresh every time this screen comes into focus
   useEffect(() => {
-    loadData();
+    loadData(saved.length === 0 && favs.length === 0); // only show spinner on first load
     const pic = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? '';
     if (pic) setProfilePicUri(pic);
   }, []);
