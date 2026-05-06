@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────
 // ScanPage.tsx — pixel-perfect React Native version
 // ─────────────────────────────────────────────────
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Alert, Platform, StatusBar } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Camera, Upload, Images } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -43,7 +43,7 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
   return (
     <View style={sc.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={sc.header}>
           <TouchableOpacity onPress={() => onNavigate('home')} style={sc.backBtn} hitSlop={8}>
             <ArrowLeft size={24} color="#374151" />

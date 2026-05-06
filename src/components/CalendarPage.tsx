@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Modal, Pressable, SafeAreaView, Image, ActivityIndicator,
+  Modal, Pressable, SafeAreaView, Image, ActivityIndicator, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X, Eye } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { getSavedOutfits, getFavourites } from '../services/api';
 import type { SavedOutfit } from '../services/api';
@@ -14,6 +14,8 @@ interface CalendarPageProps {
   onNavigate: (page: string, data?: any) => void;
   outfitToSchedule?: any;
   clothingItems?: ClothingItem[];
+  persistedPlans?: OutfitPlan[];
+  onPlansChange?: (plans: OutfitPlan[]) => void;
 }
 
 interface OutfitPlan { date: string; outfitName: string; outfitType: 'saved' | 'favorite'; itemIds?: string[]; }
@@ -25,16 +27,23 @@ const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padSta
 const today = new Date();
 const todayKey = dateKey(today);
 
-export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] }: CalendarPageProps) {
+export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [], persistedPlans = [], onPlansChange }: CalendarPageProps) {
   const [current, setCurrent] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [plans, setPlans] = useState<OutfitPlan[]>([]);
+  const [plans, setPlansLocal] = useState<OutfitPlan[]>(persistedPlans);
   const [selectedDate, setSelectedDate] = useState<string | null>(todayKey);
   const [showPicker, setShowPicker] = useState(false);
   const [tab, setTab] = useState<'saved' | 'favorite'>('saved');
   const [savedOutfits, setSavedOutfits] = useState<SavedOutfit[]>([]);
   const [favOutfits, setFavOutfits] = useState<SavedOutfit[]>([]);
   const [loading, setLoading] = useState(true);
-  const [detailOutfit, setDetailOutfit] = useState<OutfitPlan | null>(null);
+
+  const setPlans = (updater: OutfitPlan[] | ((p: OutfitPlan[]) => OutfitPlan[])) => {
+    setPlansLocal(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      onPlansChange?.(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     Promise.all([getSavedOutfits(), getFavourites()])
@@ -43,16 +52,22 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] 
       .finally(() => setLoading(false));
   }, []);
 
-  // Auto-open picker if an outfit was passed in to schedule
+  // Auto-assign outfit if routed in from another screen
   useEffect(() => {
-    if (outfitToSchedule && selectedDate) {
-      const name = outfitToSchedule.name ?? outfitToSchedule.outfitName ?? 'My Outfit';
-      const itemIds = outfitToSchedule.itemIds ?? [];
-      setPlans(p => {
-        const filtered = p.filter(x => x.date !== selectedDate);
-        return [...filtered, { date: selectedDate, outfitName: name, outfitType: 'favorite', itemIds }];
-      });
-    }
+    if (!outfitToSchedule) return;
+    const name = outfitToSchedule.name ?? outfitToSchedule.outfitName ?? 'My Outfit';
+    const itemIds = outfitToSchedule.itemIds ?? [];
+    const targetDate: string = outfitToSchedule.selectedDate ?? todayKey;
+
+    // Navigate calendar to the target month
+    const [y, m] = targetDate.split('-').map(Number);
+    setCurrent(new Date(y, m - 1, 1));
+    setSelectedDate(targetDate);
+
+    setPlans(p => {
+      const filtered = p.filter(x => x.date !== targetDate);
+      return [...filtered, { date: targetDate, outfitName: name, outfitType: 'favorite', itemIds }];
+    });
   }, [outfitToSchedule]);
 
   const year = current.getFullYear();
@@ -90,7 +105,7 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] 
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <Text style={s.headerTitle}>Outfit Calendar</Text>
@@ -175,9 +190,6 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] 
                       <Text style={s.planName}>{selectedPlan.outfitName}</Text>
                       <Text style={s.planType}>{selectedPlan.outfitType === 'saved' ? 'Saved Outfit' : 'Favourite'}</Text>
                     </View>
-                    <TouchableOpacity onPress={() => setDetailOutfit(selectedPlan)} hitSlop={8} style={{ marginRight: 8 }}>
-                      <Eye size={18} color="#a8d8ea" />
-                    </TouchableOpacity>
                     <TouchableOpacity onPress={() => removePlan(selectedDate)} hitSlop={8}>
                       <X size={18} color="#9ca3af" />
                     </TouchableOpacity>
@@ -211,17 +223,16 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] 
               {plans.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5).map(p => {
                 const d = new Date(p.date + 'T00:00:00');
                 return (
-                  <TouchableOpacity key={p.date} style={s.upcomingRow} onPress={() => setDetailOutfit(p)} activeOpacity={0.8}>
+                  <View key={p.date} style={s.upcomingRow}>
                     <LinearGradient colors={p.outfitType === 'saved' ? ['#a8d8ea', '#a8d8ea'] : ['#f8c0c8', '#f8c0c8']} style={s.upcomingDot} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.upcomingName}>{p.outfitName}</Text>
                       <Text style={s.upcomingDate}>{d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
                     </View>
-                    <Eye size={15} color="#a8d8ea" style={{ marginRight: 8 }} />
                     <TouchableOpacity onPress={() => removePlan(p.date)} hitSlop={8}>
                       <X size={16} color="#9ca3af" />
                     </TouchableOpacity>
-                  </TouchableOpacity>
+                  </View>
                 );
               })}
             </View>
@@ -279,46 +290,6 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [] 
           </Pressable>
         </Modal>
 
-        {/* Outfit detail modal */}
-        <Modal visible={!!detailOutfit} transparent animationType="slide" statusBarTranslucent>
-          <Pressable style={s.overlay} onPress={() => setDetailOutfit(null)}>
-            <Pressable style={[s.sheet, { maxHeight: '80%' }]} onPress={() => {}}>
-              <View style={s.sheetHandle} />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <Text style={s.sheetTitle}>{detailOutfit?.outfitName}</Text>
-                <TouchableOpacity onPress={() => setDetailOutfit(null)} style={{ padding: 8, borderRadius: 20, backgroundColor: '#f3f4f6' }} hitSlop={8}>
-                  <X size={20} color="#374151" />
-                </TouchableOpacity>
-              </View>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {detailOutfit && getPieceItems(detailOutfit).length > 0 ? (
-                  <View style={{ gap: 12 }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 4 }}>
-                      {getPieceItems(detailOutfit).length} piece{getPieceItems(detailOutfit).length !== 1 ? 's' : ''} in this outfit
-                    </Text>
-                    {getPieceItems(detailOutfit).map(item => (
-                      <View key={item.id} style={s.detailPieceRow}>
-                        <Image source={{ uri: item.image }} style={s.detailPieceImg} resizeMode="cover" />
-                        <View style={{ flex: 1 }}>
-                          <Text style={s.detailPieceName}>{item.name}</Text>
-                          <Text style={s.detailPieceCat}>{item.category}{item.subCategory ? ` · ${item.subCategory}` : ''}</Text>
-                          {item.colors?.length ? <Text style={s.detailPieceCat}>{item.colors.join(', ')}</Text> : null}
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                ) : (
-                  <View style={{ alignItems: 'center', paddingVertical: 32, gap: 8 }}>
-                    <Text style={{ fontSize: 36 }}>👗</Text>
-                    <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' }}>
-                      No piece details available for this outfit
-                    </Text>
-                  </View>
-                )}
-              </ScrollView>
-            </Pressable>
-          </Pressable>
-        </Modal>
       </SafeAreaView>
     </View>
   );
@@ -377,8 +348,4 @@ const s = StyleSheet.create({
   outfitRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
   outfitIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   outfitName: { flex: 1, fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
-  detailPieceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
-  detailPieceImg: { width: 60, height: 60, borderRadius: 12, backgroundColor: '#f3f4f6' },
-  detailPieceName: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
-  detailPieceCat: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 },
 });

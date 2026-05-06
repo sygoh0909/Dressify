@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert, FlatList,
+  TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert, FlatList, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown, ChevronUp } from 'lucide-react-native';
@@ -324,7 +324,7 @@ function BatchReviewScreen({
   return (
     <View style={{ flex: 1 }}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
 
         {/* Header */}
         <View style={s.header}>
@@ -588,7 +588,7 @@ function SingleAddPage({
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={s.header}>
           <TouchableOpacity onPress={() => onNavigate('home')} style={s.backBtn} hitSlop={8}>
             <ArrowLeft size={24} color="#374151" />

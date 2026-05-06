@@ -3,14 +3,14 @@ import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Switch, Modal, Pressable, SafeAreaView, Alert, TextInput,
-  KeyboardAvoidingView, Platform, Image,
+  KeyboardAvoidingView, Platform, Image, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft } from 'lucide-react-native';
+import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
 import {
-  getProfileStats, getSavedOutfits, getFavourites,
+  getSavedOutfits, getFavourites,
   deleteSavedOutfit, deleteFavourite,
 } from '../services/api';
 import type { SavedOutfit } from '../services/api';
@@ -32,8 +32,14 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
   const [loggingOut, setLoggingOut] = useState(false);
   const [statsLoading, setStatsLoading] = useState(true);
   const [showEditProfile, setShowEditProfile] = useState(false);
-  const [editName, setEditName]   = useState('');
+  const [editName, setEditName]       = useState('');
+  const [editEmail, setEditEmail]     = useState('');
+  const [editCurrentPw, setEditCurrentPw] = useState('');
+  const [editNewPw, setEditNewPw]     = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw]     = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaveMsg, setProfileSaveMsg] = useState('');
   const [displayNameOverride, setDisplayNameOverride] = useState('');
   const [detailOutfit, setDetailOutfit] = useState<SavedOutfit | null>(null);
 
@@ -57,14 +63,49 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
 
   const openEditProfile = () => {
     setEditName(displayName);
+    setEditEmail(displayEmail);
+    setEditCurrentPw('');
+    setEditNewPw('');
+    setProfileSaveMsg('');
     setShowEditProfile(true);
   };
 
   const handleSaveProfile = async () => {
     if (!editName.trim()) return;
     setSavingProfile(true);
+    setProfileSaveMsg('');
     try {
-      // Update display name locally (Supabase user_metadata update would go here)
+      const { supabase } = await import('../services/supabase');
+      const updates: { email?: string; password?: string; data?: { full_name: string } } = {
+        data: { full_name: editName.trim() },
+      };
+      if (editEmail.trim() && editEmail.trim() !== displayEmail) {
+        updates.email = editEmail.trim();
+      }
+      if (editNewPw.trim()) {
+        if (!editCurrentPw.trim()) {
+          setProfileSaveMsg('Enter your current password to set a new one.');
+          setSavingProfile(false);
+          return;
+        }
+        // Re-authenticate with current password before changing
+        const { error: signInErr } = await supabase.auth.signInWithPassword({
+          email: displayEmail,
+          password: editCurrentPw,
+        });
+        if (signInErr) {
+          setProfileSaveMsg('Current password is incorrect.');
+          setSavingProfile(false);
+          return;
+        }
+        updates.password = editNewPw.trim();
+      }
+      const { error } = await supabase.auth.updateUser(updates);
+      if (error) {
+        setProfileSaveMsg(error.message);
+        setSavingProfile(false);
+        return;
+      }
       setDisplayNameOverride(editName.trim());
       setShowEditProfile(false);
     } finally {
@@ -101,7 +142,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
 
         {/* Header */}
         <View style={s.header}>
@@ -117,7 +158,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
           {/* Avatar + name */}
           <View style={s.avatarSection}>
             <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={s.avatar}>
-              <Text style={s.avatarEmoji}>👗</Text>
+              <Shirt size={42} color="white" strokeWidth={1.5} />
             </LinearGradient>
             <Text style={s.profileName}>{displayName}</Text>
             {!!displayEmail && <Text style={s.profileEmail}>{displayEmail}</Text>}
@@ -219,7 +260,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
         <Modal visible={showEditProfile} transparent animationType="slide" statusBarTranslucent>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
             <Pressable style={s.overlay} onPress={() => setShowEditProfile(false)}>
-              <Pressable style={s.sheet} onPress={() => {}}>
+              <Pressable style={[s.sheet, { maxHeight: '85%' }]} onPress={() => {}}>
                 <View style={s.sheetHandle} />
                 <View style={s.sheetHeaderRow}>
                   <Text style={s.sheetTitle}>Edit Profile</Text>
@@ -227,9 +268,8 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
                     <X size={22} color="#374151" />
                   </TouchableOpacity>
                 </View>
-                <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 12 }}>
-                  Display Name
-                </Text>
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <Text style={s.editFieldLabel}>Display Name</Text>
                 <TextInput
                   value={editName}
                   onChangeText={setEditName}
@@ -238,6 +278,52 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
                   style={s.editInput}
                   autoFocus
                 />
+
+                <Text style={[s.editFieldLabel, { marginTop: 16 }]}>Email</Text>
+                <TextInput
+                  value={editEmail}
+                  onChangeText={setEditEmail}
+                  placeholder="Your email"
+                  placeholderTextColor="#9ca3af"
+                  style={s.editInput}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+
+                <Text style={[s.editFieldLabel, { marginTop: 16 }]}>Current Password</Text>
+                <View style={s.pwRow}>
+                  <TextInput
+                    value={editCurrentPw}
+                    onChangeText={setEditCurrentPw}
+                    placeholder="Required to change password"
+                    placeholderTextColor="#9ca3af"
+                    style={[s.editInput, { flex: 1, borderWidth: 0, padding: 0 }]}
+                    secureTextEntry={!showCurrentPw}
+                  />
+                  <TouchableOpacity onPress={() => setShowCurrentPw(v => !v)} hitSlop={8}>
+                    {showCurrentPw ? <EyeOff size={18} color="#9ca3af" /> : <Eye size={18} color="#9ca3af" />}
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[s.editFieldLabel, { marginTop: 16 }]}>New Password</Text>
+                <View style={s.pwRow}>
+                  <TextInput
+                    value={editNewPw}
+                    onChangeText={setEditNewPw}
+                    placeholder="Leave blank to keep current"
+                    placeholderTextColor="#9ca3af"
+                    style={[s.editInput, { flex: 1, borderWidth: 0, padding: 0 }]}
+                    secureTextEntry={!showNewPw}
+                  />
+                  <TouchableOpacity onPress={() => setShowNewPw(v => !v)} hitSlop={8}>
+                    {showNewPw ? <EyeOff size={18} color="#9ca3af" /> : <Eye size={18} color="#9ca3af" />}
+                  </TouchableOpacity>
+                </View>
+
+                {!!profileSaveMsg && (
+                  <Text style={s.profileSaveErr}>{profileSaveMsg}</Text>
+                )}
+
                 <TouchableOpacity
                   onPress={handleSaveProfile}
                   disabled={!editName.trim() || savingProfile}
@@ -255,6 +341,8 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
                     </Text>
                   </LinearGradient>
                 </TouchableOpacity>
+                <View style={{ height: 16 }} />
+                </ScrollView>
               </Pressable>
             </Pressable>
           </KeyboardAvoidingView>
@@ -389,7 +477,7 @@ const s = StyleSheet.create({
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35, shadowRadius: 12, elevation: 8, marginBottom: 4,
   },
-  avatarEmoji: { fontSize: 40 },
+
   profileName: { fontSize: 24, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   profileEmail: { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280' },
   editProfileBtn: {
@@ -448,11 +536,23 @@ const s = StyleSheet.create({
   },
   outfitIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   outfitName: { flex: 1, fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  editFieldLabel: {
+    fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 8,
+  },
   editInput: {
     borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 12,
     paddingHorizontal: 14, paddingVertical: 13,
     fontSize: 15, color: '#111827', backgroundColor: '#f9fafb',
     fontFamily: 'PlusJakartaSans_400Regular',
+  },
+  pwRow: {
+    flexDirection: 'row', alignItems: 'center',
+    borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 13, backgroundColor: '#f9fafb', gap: 8,
+  },
+  profileSaveErr: {
+    fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#dc2626',
+    marginTop: 10, textAlign: 'center',
   },
   saveProfileBtn: {
     height: 52, borderRadius: 100, flexDirection: 'row',

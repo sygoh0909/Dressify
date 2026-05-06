@@ -53,6 +53,12 @@ function AppInner() {
   const [favIds, setFavIds]         = useState<string[]>([]);
   const [wardrobeCanvas, setWardrobeCanvas] = useState<string[]>([]); // persisted item IDs on Mix&Match canvas
   const [bgRemovedCache, setBgRemovedCache] = useState<Record<string, string>>({}); // itemId → bg-removed URI
+  // Persist recommendations state across navigation
+  const [recoQueue, setRecoQueue]   = useState<any[]>([]);
+  const [recoIdx, setRecoIdx]       = useState(0);
+  const [recoLiked, setRecoLiked]   = useState<any[]>([]);
+  const [recoPhase, setRecoPhase]   = useState<'filter' | 'swiping' | 'finished'>('filter');
+  const [calPlans, setCalPlans]     = useState<{ date: string; outfitName: string; outfitType: 'saved' | 'favorite'; itemIds?: string[] }[]>([]);
 
   const prevUserRef = useRef<typeof user>(null);
 
@@ -201,9 +207,17 @@ function AppInner() {
     case 'wardrobe':
       return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} />;
     case 'outfits':
-      return <OutfitRecommendationsSwipe onNavigate={nav} clothingItems={items} />;
+      return <OutfitRecommendationsSwipe
+        onNavigate={nav} clothingItems={items}
+        persistedQueue={recoQueue} persistedIdx={recoIdx}
+        persistedLiked={recoLiked} persistedPhase={recoPhase}
+        onStateChange={(queue, idx, liked, phase) => {
+          setRecoQueue(queue); setRecoIdx(idx);
+          setRecoLiked(liked); setRecoPhase(phase);
+        }}
+      />;
     case 'calendar':
-      return <CalendarPage onNavigate={nav} outfitToSchedule={navData} clothingItems={items} />;
+      return <CalendarPage onNavigate={nav} outfitToSchedule={navData} clothingItems={items} persistedPlans={calPlans} onPlansChange={setCalPlans} />;
     case 'profile':
       return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items as any} favIds={favIds} />;
     case 'scan':

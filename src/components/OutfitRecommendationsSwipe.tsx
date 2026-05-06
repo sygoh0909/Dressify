@@ -3,10 +3,10 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   Animated, PanResponder, Dimensions, SafeAreaView, Modal,
-  Pressable, Image, ScrollView,
+  Pressable, Image, ScrollView, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft } from 'lucide-react-native';
+import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { addFavourite } from '../services/api';
 import { OUTFIT_OCCASIONS } from '../constants/wardrobe';
@@ -15,6 +15,7 @@ import type { ClothingItem } from '../../App';
 const { width } = Dimensions.get('window');
 const SWIPE_THRESHOLD = width * 0.3;
 const CARD_H = 420;
+const MAX_OUTFITS = 5;
 
 // ── Types ──────────────────────────────────────────────────────
 interface RecommendedOutfit {
@@ -28,6 +29,16 @@ interface RecommendedOutfit {
 interface OutfitRecommendationsSwipeProps {
   onNavigate: (page: string, data?: any) => void;
   clothingItems: ClothingItem[];
+  persistedQueue: RecommendedOutfit[];
+  persistedIdx: number;
+  persistedLiked: RecommendedOutfit[];
+  persistedPhase: 'filter' | 'swiping' | 'finished';
+  onStateChange: (
+    queue: RecommendedOutfit[],
+    idx: number,
+    liked: RecommendedOutfit[],
+    phase: 'filter' | 'swiping' | 'finished',
+  ) => void;
 }
 
 // ── Slot mapping ───────────────────────────────────────────────
@@ -38,7 +49,7 @@ const CAT_SLOT: Record<string, SlotKey> = {
 };
 
 // ── Client-side outfit builder ─────────────────────────────────
-function buildOutfits(items: ClothingItem[], maxOutfits = 8): ClothingItem[][] {
+function buildOutfits(items: ClothingItem[], maxOutfits = MAX_OUTFITS): ClothingItem[][] {
   const buckets: Record<string, ClothingItem[]> = {};
   for (const item of items) {
     const slot = CAT_SLOT[item.category] ?? 'other';
@@ -82,27 +93,21 @@ function buildOutfits(items: ClothingItem[], maxOutfits = 8): ClothingItem[][] {
   return results.slice(0, maxOutfits);
 }
 
-// ── Outfit card — soft neutral design ─────────────────────────
+// ── Outfit card ────────────────────────────────────────────────
 function OutfitCard({ outfit }: { outfit: RecommendedOutfit }) {
   const shown = outfit.pieces.slice(0, 4);
   const extra = outfit.pieces.length - 4;
 
   return (
     <View style={sc.card}>
-      {/* Subtle top accent stripe */}
       <LinearGradient
         colors={['#fde8ed', '#e8f6fb']}
         start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
         style={sc.topStripe}
       />
-
-      {/* Piece images */}
       <View style={sc.piecesRow}>
         {shown.map((p, i) => (
-          <View
-            key={p.id}
-            style={[sc.pieceWrap, i > 0 && { marginLeft: -10 }, { zIndex: shown.length - i }]}
-          >
+          <View key={p.id} style={[sc.pieceWrap, i > 0 && { marginLeft: -10 }, { zIndex: shown.length - i }]}>
             <Image source={{ uri: p.image }} style={sc.pieceImg} resizeMode="cover" />
           </View>
         ))}
@@ -112,19 +117,11 @@ function OutfitCard({ outfit }: { outfit: RecommendedOutfit }) {
           </View>
         )}
       </View>
-
-      {/* Outfit name */}
       <Text style={sc.outfitName}>{outfit.name}</Text>
-
-      {/* Occasion badge */}
       <View style={sc.occasionBadge}>
         <Text style={sc.occasionTxt}>{outfit.occasion}</Text>
       </View>
-
-      {/* Divider */}
       <View style={sc.divider} />
-
-      {/* Piece names list */}
       <View style={sc.pieceNames}>
         {outfit.pieces.map(p => (
           <Text key={p.id} style={sc.pieceName} numberOfLines={1}>· {p.name}</Text>
@@ -137,63 +134,176 @@ function OutfitCard({ outfit }: { outfit: RecommendedOutfit }) {
 const sc = StyleSheet.create({
   card: {
     width: '100%', height: CARD_H, borderRadius: 28,
-    backgroundColor: 'white',
-    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'white', alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: 24, paddingTop: 32, paddingBottom: 24,
-    gap: 12, overflow: 'hidden',
-    borderWidth: 1.5, borderColor: '#fce8ed',
+    gap: 12, overflow: 'hidden', borderWidth: 1.5, borderColor: '#fce8ed',
   },
-  topStripe: {
-    position: 'absolute', top: 0, left: 0, right: 0, height: 6,
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-  },
-  piecesRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    marginBottom: 4,
-  },
+  topStripe: { position: 'absolute', top: 0, left: 0, right: 0, height: 6, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  piecesRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   pieceWrap: {
-    width: 82, height: 82, borderRadius: 16,
-    backgroundColor: '#f9f1f3',
+    width: 82, height: 82, borderRadius: 16, backgroundColor: '#f9f1f3',
     borderWidth: 2.5, borderColor: 'white',
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
     overflow: 'hidden',
   },
-  pieceImg:   { width: '100%', height: '100%' },
-  extraBadge: {
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#f9f1f3',
-  },
-  extraTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#c4929a' },
-  outfitName: {
-    fontSize: 26, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e',
-    textAlign: 'center',
-  },
-  occasionBadge: {
-    backgroundColor: '#fff0f4', borderRadius: 100, borderWidth: 1.5, borderColor: '#f8c0c8',
-    paddingHorizontal: 16, paddingVertical: 5,
-  },
+  pieceImg:    { width: '100%', height: '100%' },
+  extraBadge:  { alignItems: 'center', justifyContent: 'center', backgroundColor: '#f9f1f3' },
+  extraTxt:    { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#c4929a' },
+  outfitName:  { fontSize: 26, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e', textAlign: 'center' },
+  occasionBadge: { backgroundColor: '#fff0f4', borderRadius: 100, borderWidth: 1.5, borderColor: '#f8c0c8', paddingHorizontal: 16, paddingVertical: 5 },
   occasionTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
   divider:     { width: 40, height: 1.5, backgroundColor: '#f3e8ea', borderRadius: 1 },
   pieceNames:  { alignItems: 'center', gap: 3 },
   pieceName:   { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', maxWidth: 260, textAlign: 'center' },
 });
 
+// ── Inline date picker ─────────────────────────────────────────
+const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTH_LONG  = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DAY_LABELS  = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+const todayDate   = new Date();
+const todayKey    = `${todayDate.getFullYear()}-${String(todayDate.getMonth()+1).padStart(2,'0')}-${String(todayDate.getDate()).padStart(2,'0')}`;
+
+function DatePickerModal({ visible, onClose, onConfirm }: {
+  visible: boolean;
+  onClose: () => void;
+  onConfirm: (dateKey: string) => void;
+}) {
+  const [current, setCurrent] = useState(new Date(todayDate.getFullYear(), todayDate.getMonth(), 1));
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const year = current.getFullYear();
+  const month = current.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDay = new Date(year, month, 1).getDay();
+  const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  const dk = (day: number) => `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
+      <Pressable style={dp.overlay} onPress={onClose}>
+        <Pressable style={dp.sheet} onPress={() => {}}>
+          <View style={dp.handle} />
+          <Text style={dp.title}>Pick a Date</Text>
+          <Text style={dp.sub}>Choose when to wear this outfit</Text>
+
+          {/* Month nav */}
+          <View style={dp.monthRow}>
+            <TouchableOpacity onPress={() => setCurrent(new Date(year, month - 1, 1))} style={dp.navBtn} hitSlop={8}>
+              <ChevronLeft size={20} color="#374151" />
+            </TouchableOpacity>
+            <Text style={dp.monthTxt}>{MONTH_LONG[month]} {year}</Text>
+            <TouchableOpacity onPress={() => setCurrent(new Date(year, month + 1, 1))} style={dp.navBtn} hitSlop={8}>
+              <ChevronRight size={20} color="#374151" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Day labels */}
+          <View style={dp.dayRow}>
+            {DAY_LABELS.map(d => <Text key={d} style={dp.dayLabel}>{d}</Text>)}
+          </View>
+
+          {/* Grid */}
+          <View style={dp.grid}>
+            {cells.map((day, i) => {
+              if (!day) return <View key={`e-${i}`} style={dp.cell} />;
+              const key = dk(day);
+              const isSel = key === selected;
+              const isToday = key === todayKey;
+              const isPast = key < todayKey;
+              return (
+                <TouchableOpacity
+                  key={key} style={dp.cell}
+                  onPress={() => !isPast && setSelected(key)}
+                  activeOpacity={isPast ? 1 : 0.75}
+                >
+                  {isSel ? (
+                    <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={dp.circle}>
+                      <Text style={dp.dayNumSel}>{day}</Text>
+                    </LinearGradient>
+                  ) : (
+                    <View style={[dp.circle, isToday && dp.circleToday, isPast && dp.circlePast]}>
+                      <Text style={[dp.dayNum, isToday && dp.dayNumToday, isPast && dp.dayNumPast]}>{day}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <TouchableOpacity
+            onPress={() => { if (selected) { onConfirm(selected); onClose(); } }}
+            disabled={!selected}
+            activeOpacity={0.85}
+            style={{ marginTop: 16 }}
+          >
+            <LinearGradient
+              colors={selected ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+              style={dp.confirmBtn}
+            >
+              <Calendar size={18} color={selected ? 'white' : '#9ca3af'} />
+              <Text style={[dp.confirmTxt, !selected && { color: '#9ca3af' }]}>
+                {selected ? `Schedule for ${MONTH_LONG[new Date(selected+'T00:00:00').getMonth()]} ${new Date(selected+'T00:00:00').getDate()}` : 'Select a date first'}
+              </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const dp = StyleSheet.create({
+  overlay:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet:      { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 48 },
+  handle:     { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },
+  title:      { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827', marginBottom: 4 },
+  sub:        { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 16 },
+  monthRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  navBtn:     { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
+  monthTxt:   { fontSize: 16, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  dayRow:     { flexDirection: 'row', marginBottom: 6 },
+  dayLabel:   { flex: 1, textAlign: 'center', fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#9ca3af' },
+  grid:       { flexDirection: 'row', flexWrap: 'wrap' },
+  cell:       { width: '14.28%', alignItems: 'center', paddingVertical: 3 },
+  circle:     { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  circleToday:{ borderWidth: 2, borderColor: '#f8c0c8' },
+  circlePast: { opacity: 0.3 },
+  dayNum:     { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#374151' },
+  dayNumSel:  { fontSize: 14, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  dayNumToday:{ fontFamily: 'PlusJakartaSans_700Bold', color: '#f8c0c8' },
+  dayNumPast: { color: '#9ca3af' },
+  confirmBtn: { height: 52, borderRadius: 100, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  confirmTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+});
+
 // ── Main component ─────────────────────────────────────────────
-export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: OutfitRecommendationsSwipeProps) {
-  const [phase, setPhase]           = useState<'filter' | 'swiping' | 'finished'>('filter');
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [liked, setLiked]           = useState<RecommendedOutfit[]>([]);
+export function OutfitRecommendationsSwipe({
+  onNavigate, clothingItems,
+  persistedQueue, persistedIdx, persistedLiked, persistedPhase,
+  onStateChange,
+}: OutfitRecommendationsSwipeProps) {
+  const [phase, setPhase]           = useState<'filter' | 'swiping' | 'finished'>(persistedPhase);
+  const [currentIdx, setCurrentIdx] = useState(persistedIdx);
+  const [liked, setLiked]           = useState<RecommendedOutfit[]>(persistedLiked);
   const [selOccasions, setSelOccasions] = useState<string[]>([]);
-  const [queue, setQueue]           = useState<RecommendedOutfit[]>([]);
-  const [showCalModal, setShowCalModal] = useState(false);
-  const [calOutfit, setCalOutfit]   = useState<RecommendedOutfit | null>(null);
+  const [queue, setQueue]           = useState<RecommendedOutfit[]>(persistedQueue);
   const [loadError, setLoadError]   = useState<string | null>(null);
 
-  const pan = useRef(new Animated.ValueXY()).current;
+  // Date picker for "Save to Calendar"
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [datePickerOutfit, setDatePickerOutfit] = useState<RecommendedOutfit | null>(null);
+  const [scheduledDate, setScheduledDate] = useState<string | null>(null);
 
-  // Keep a ref that always has the latest idx + queue so panResponder closure doesn't go stale
-  const stateRef = useRef({ currentIdx: 0, queue: [] as RecommendedOutfit[], liked: [] as RecommendedOutfit[] });
-  useEffect(() => { stateRef.current = { currentIdx, queue, liked }; }, [currentIdx, queue, liked]);
+  const pan = useRef(new Animated.ValueXY()).current;
+  const stateRef = useRef({ currentIdx, queue, liked, phase });
+  useEffect(() => { stateRef.current = { currentIdx, queue, liked, phase }; }, [currentIdx, queue, liked, phase]);
+
+  // Sync state up to App.tsx whenever it changes
+  useEffect(() => { onStateChange(queue, currentIdx, liked, phase); }, [queue, currentIdx, liked, phase]);
 
   const rotate = pan.x.interpolate({
     inputRange: [-width / 2, 0, width / 2],
@@ -207,25 +317,25 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
     const { currentIdx: idx, queue: q, liked: l } = stateRef.current;
     const outfit = q[idx];
     if (!outfit) return;
-
     if (dir === 'right') {
       const next = [...l, outfit];
       stateRef.current.liked = next;
       setLiked(next);
       addFavourite({ name: outfit.name, itemIds: outfit.itemIds, occasion: outfit.occasion }).catch(() => {});
     }
-
     const toX = dir === 'right' ? width + 100 : -width - 100;
     Animated.timing(pan, { toValue: { x: toX, y: 0 }, duration: 260, useNativeDriver: false }).start(() => {
       pan.setValue({ x: 0, y: 0 });
       const next = idx + 1;
       stateRef.current.currentIdx = next;
       setCurrentIdx(next);
-      if (next >= q.length) setPhase('finished');
+      if (next >= q.length) {
+        stateRef.current.phase = 'finished';
+        setPhase('finished');
+      }
     });
   }, [pan]);
 
-  // panResponder reads from stateRef so it never needs to be recreated
   const panResponder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false }),
@@ -239,19 +349,18 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
   const toggle = (arr: string[], set: (v: string[]) => void, val: string) =>
     set(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);
 
+  const NAMES = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look'];
+
   const startQueue = (outfits: RecommendedOutfit[]) => {
-    stateRef.current = { currentIdx: 0, queue: outfits, liked: [] };
-    setQueue(outfits);
-    setCurrentIdx(0);
-    setLiked([]);
-    setPhase('swiping');
+    stateRef.current = { currentIdx: 0, queue: outfits, liked: [], phase: 'swiping' };
+    setQueue(outfits); setCurrentIdx(0); setLiked([]); setPhase('swiping');
+    setScheduledDate(null);
   };
 
   const handleStart = () => {
     setLoadError(null);
     const rawOutfits = buildOutfits(clothingItems);
     if (!rawOutfits.length) { setLoadError('Add at least 2 wardrobe items first.'); return; }
-    const NAMES = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look', 'Effortless Glam', 'Golden Hour', 'City Cool'];
     startQueue(rawOutfits.map((pieces, i) => ({
       id: String(i + 1),
       name: NAMES[i % NAMES.length],
@@ -261,6 +370,18 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
     })));
   };
 
+  const openDatePicker = (outfit: RecommendedOutfit) => {
+    setDatePickerOutfit(outfit);
+    setShowDatePicker(true);
+  };
+
+  const handleDateConfirmed = (dateKey: string) => {
+    if (!datePickerOutfit) return;
+    setScheduledDate(dateKey);
+    // Navigate to calendar with the outfit and the chosen date pre-selected
+    onNavigate('calendar', { ...datePickerOutfit, selectedDate: dateKey });
+  };
+
   const currentOutfit = queue[currentIdx];
   const hasEnoughItems = clothingItems.length >= 2;
 
@@ -268,7 +389,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
   if (phase === 'filter') return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <View style={s.headerTitleWrap}>
@@ -303,11 +424,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
             </View>
           </TouchableOpacity>
 
-          {loadError && (
-            <View style={s.errorBanner}>
-              <Text style={s.errorBannerTxt}>{loadError}</Text>
-            </View>
-          )}
+          {loadError && <View style={s.errorBanner}><Text style={s.errorBannerTxt}>{loadError}</Text></View>}
 
           <Text style={s.filterSectionLabel}>Occasion (optional)</Text>
           <View style={s.chipRow}>
@@ -315,13 +432,9 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
               const active = selOccasions.includes(o);
               return (
                 <TouchableOpacity key={o} onPress={() => toggle(selOccasions, setSelOccasions, o)} activeOpacity={0.8}>
-                  {active ? (
-                    <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.chip}>
-                      <Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{o}</Text>
-                    </LinearGradient>
-                  ) : (
-                    <View style={s.chip}><Text style={s.chipTxt}>{o}</Text></View>
-                  )}
+                  {active
+                    ? <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{o}</Text></LinearGradient>
+                    : <View style={s.chip}><Text style={s.chipTxt}>{o}</Text></View>}
                 </TouchableOpacity>
               );
             })}
@@ -340,13 +453,8 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
                 </Text>
               </LinearGradient>
             </TouchableOpacity>
-
             {hasEnoughItems && (
-              <TouchableOpacity
-                onPress={() => { setSelOccasions([]); handleStart(); }}
-                activeOpacity={0.85}
-                style={s.skipBtn}
-              >
+              <TouchableOpacity onPress={() => { setSelOccasions([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
                 <Text style={s.skipBtnTxt}>Surprise Me</Text>
               </TouchableOpacity>
             )}
@@ -362,7 +470,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
   if (phase === 'finished') return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <View style={s.headerTitleWrap}>
@@ -396,7 +504,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
                     <Text style={s.likedName} numberOfLines={1}>{o.name}</Text>
                     <Text style={s.likedOccasion}>{o.occasion}</Text>
                   </View>
-                  <TouchableOpacity onPress={() => { setCalOutfit(o); setShowCalModal(true); }} hitSlop={8}>
+                  <TouchableOpacity onPress={() => openDatePicker(o)} hitSlop={8}>
                     <Calendar size={20} color="#a8d8ea" />
                   </TouchableOpacity>
                 </View>
@@ -414,21 +522,11 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
 
-        <Modal visible={showCalModal} transparent animationType="slide" statusBarTranslucent>
-          <Pressable style={s.overlay} onPress={() => setShowCalModal(false)}>
-            <Pressable style={s.sheet} onPress={() => {}}>
-              <View style={s.sheetHandle} />
-              <Text style={s.sheetTitle}>Schedule Outfit</Text>
-              {calOutfit && <Text style={s.sheetSub}>"{calOutfit.name}" — open calendar to pick a date</Text>}
-              <TouchableOpacity onPress={() => { setShowCalModal(false); onNavigate('calendar', calOutfit); }} activeOpacity={0.85} style={{ marginTop: 20 }}>
-                <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.startBtn}>
-                  <Calendar size={18} color="white" />
-                  <Text style={s.startBtnTxt}>Open Calendar</Text>
-                </LinearGradient>
-              </TouchableOpacity>
-            </Pressable>
-          </Pressable>
-        </Modal>
+        <DatePickerModal
+          visible={showDatePicker}
+          onClose={() => setShowDatePicker(false)}
+          onConfirm={handleDateConfirmed}
+        />
       </SafeAreaView>
     </View>
   );
@@ -437,17 +535,17 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
 
         <View style={s.header}>
-          <TouchableOpacity onPress={() => setPhase('filter')} style={s.iconBtn} hitSlop={8}>
+          <TouchableOpacity onPress={() => { setPhase('filter'); stateRef.current.phase = 'filter'; }} style={s.iconBtn} hitSlop={8}>
             <ChevronLeft size={22} color="#c26b7a" />
           </TouchableOpacity>
           <View style={s.headerTitleWrap}>
             <Text style={s.headerTitle}>Outfit Recs</Text>
             <Text style={s.headerSub}>{currentIdx + 1} of {queue.length} suggestions</Text>
           </View>
-          <TouchableOpacity onPress={() => setPhase('filter')} style={s.iconBtn} hitSlop={8}>
+          <TouchableOpacity onPress={() => { setPhase('filter'); stateRef.current.phase = 'filter'; }} style={s.iconBtn} hitSlop={8}>
             <Sliders size={20} color="#c26b7a" />
           </TouchableOpacity>
         </View>
@@ -488,7 +586,7 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity onPress={() => { setCalOutfit(currentOutfit); setShowCalModal(true); }} style={s.saveCalRow} activeOpacity={0.75}>
+        <TouchableOpacity onPress={() => openDatePicker(currentOutfit)} style={s.saveCalRow} activeOpacity={0.75}>
           <Calendar size={16} color="#a8d8ea" />
           <Text style={s.saveCalTxt}>Save to Calendar</Text>
         </TouchableOpacity>
@@ -500,21 +598,11 @@ export function OutfitRecommendationsSwipe({ onNavigate, clothingItems }: Outfit
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
 
-        <Modal visible={showCalModal} transparent animationType="slide" statusBarTranslucent>
-          <Pressable style={s.overlay} onPress={() => setShowCalModal(false)}>
-            <Pressable style={s.sheet} onPress={() => {}}>
-              <View style={s.sheetHandle} />
-              <Text style={s.sheetTitle}>Schedule Outfit</Text>
-              {calOutfit && <Text style={s.sheetSub}>"{calOutfit.name}" — open calendar to pick a date</Text>}
-              <TouchableOpacity onPress={() => { setShowCalModal(false); onNavigate('calendar', calOutfit); }} activeOpacity={0.85} style={{ marginTop: 20 }}>
-                <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.startBtn}>
-                  <Calendar size={18} color="white" />
-                  <Text style={s.startBtnTxt}>Open Calendar</Text>
-                </LinearGradient>
-              </TouchableOpacity>
-            </Pressable>
-          </Pressable>
-        </Modal>
+        <DatePickerModal
+          visible={showDatePicker}
+          onClose={() => setShowDatePicker(false)}
+          onConfirm={handleDateConfirmed}
+        />
 
       </SafeAreaView>
     </View>
@@ -579,7 +667,6 @@ const s = StyleSheet.create({
   },
   skipBtnTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
 
-  // Filter
   filterScroll: { padding: 24, paddingBottom: 80 },
   filterHero:   { alignItems: 'center', paddingBottom: 24, gap: 12 },
   filterIcon:   { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
@@ -590,10 +677,7 @@ const s = StyleSheet.create({
   chip:    { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6' },
   chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
 
-  photoBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    borderRadius: 16, padding: 14, marginBottom: 14, borderWidth: 1.5,
-  },
+  photoBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: 14, marginBottom: 14, borderWidth: 1.5 },
   photoBannerOk:      { backgroundColor: '#f9f1f3', borderColor: '#f8c0c8' },
   photoBannerMissing: { backgroundColor: '#f9fafb', borderColor: '#e5e7eb' },
   photoBannerEmoji:   { fontSize: 28 },
@@ -609,7 +693,6 @@ const s = StyleSheet.create({
   },
   startBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
 
-  // Finished
   finishedEmoji: { fontSize: 56, marginBottom: 12 },
   finishedTitle: { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e', marginBottom: 6 },
   finishedSub:   { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 8, textAlign: 'center' },
@@ -625,7 +708,6 @@ const s = StyleSheet.create({
   likedName:         { fontSize: 14, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151' },
   likedOccasion:     { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af' },
 
-  // Modal
   overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet:       { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 48 },
   sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },

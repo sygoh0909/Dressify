@@ -4,7 +4,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Modal, Pressable, SafeAreaView, Dimensions, Image,
-  TextInput, Alert, ActivityIndicator, PanResponder, Animated,
+  TextInput, Alert, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Save, X, Calendar, Check, Sparkles, Shirt, Zap } from 'lucide-react-native';
@@ -263,7 +263,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
   return (
     <View style={styles.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
 
         {/* Header */}
         <View style={styles.header}>

@@ -3,10 +3,10 @@ import { useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, Modal,
   FlatList, Dimensions, Pressable, SafeAreaView,
-  KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert,
+  KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Heart, Search, Plus, Camera, Upload, X, Edit2, Trash2 } from 'lucide-react-native';
+import { Search, Plus, Camera, Upload, X, Edit2, Trash2 } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -122,7 +122,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
 
         {/* Header */}
         <View style={s.header}>
@@ -193,17 +193,6 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                       <Text style={s.cardEmoji}>{emojiFor(item.category)}</Text>
                     </>
                   )}
-                <TouchableOpacity
-                  style={s.heartBtn}
-                  onPress={() => onFavsChange(favIds.includes(item.id) ? favIds.filter(f => f !== item.id) : [...favIds, item.id])}
-                  hitSlop={8}
-                >
-                  <Heart
-                    size={16}
-                    color={favIds.includes(item.id) ? '#f8c0c8' : '#d1d5db'}
-                    fill={favIds.includes(item.id) ? '#f8c0c8' : 'none'}
-                  />
-                </TouchableOpacity>
               </View>
               <View style={s.cardInfo}>
                 <Text style={s.cardName} numberOfLines={1}>{item.name}</Text>
@@ -462,11 +451,7 @@ const s = StyleSheet.create({
   },
   cardImg: { aspectRatio: 3 / 4, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
   cardEmoji: { fontSize: 48 },
-  heartBtn: {
-    position: 'absolute', top: 10, right: 10, backgroundColor: 'white',
-    borderRadius: 20, padding: 7,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 3, elevation: 3,
-  },
+
   cardInfo: { padding: 10 },
   cardName: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#111827', marginBottom: 3 },
   cardCat: { fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280' },
