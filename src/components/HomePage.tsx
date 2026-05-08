@@ -28,7 +28,7 @@ interface Props {
   onFavsChange: (ids: string[]) => void;
 }
 
-const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Shoes', 'Accessories', 'Bags'];
+const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessories', 'Bags'];
 const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessories', 'Bags'];
 
 const emojiFor = (cat: string) =>

@@ -15,7 +15,6 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { supabase } from './src/services/supabase';
 import {
   hasSeenStylePrefs, markStylePrefsSeen,
-  clearStylePrefsSeen, clearAllAppData,
 } from './src/services/storage';
 import {
   getWardrobeItems, addWardrobeItem,
@@ -75,9 +74,8 @@ function AppInner() {
     const bootstrap = async () => {
       if (user) {
         // User is already logged in (session was persisted by Supabase + AsyncStorage)
-        const alreadySeenPrefs = await hasSeenStylePrefs();
+        const alreadySeenPrefs = await hasSeenStylePrefs(user.id);
         if (!alreadySeenPrefs) {
-          // First time logging in on this device — show style prefs
           setShowPrefs(true);
         } else {
           setPage('home');
@@ -100,12 +98,36 @@ function AppInner() {
     if (!appReady) return; // don't fire during initial bootstrap
 
     if (prev && !user) {
-      // Just logged out → go to welcome
+      // Just logged out → clear all in-memory state and go to welcome
+      setItems([]);
+      setFavIds([]);
+      setCalPlans([]);
+      setWardrobeCanvas([]);
+      setBgRemovedCache({});
+      setRecoQueue([]);
+      setRecoIdx(0);
+      setRecoLiked([]);
+      setRecoPhase('filter');
       setPage('welcome');
       setShowPrefs(false);
     } else if (!prev && user) {
-      // Just logged in → check if they've seen style prefs
-      hasSeenStylePrefs().then(seen => {
+      // Just logged in → check if this specific user has seen style prefs
+      hasSeenStylePrefs(user.id).then(seen => {
+        if (!seen) setShowPrefs(true);
+        else setPage('home');
+      });
+    } else if (prev && user && prev.id !== user.id) {
+      // Different user logged in on same device — reset state and re-check prefs
+      setItems([]);
+      setFavIds([]);
+      setCalPlans([]);
+      setWardrobeCanvas([]);
+      setBgRemovedCache({});
+      setRecoQueue([]);
+      setRecoIdx(0);
+      setRecoLiked([]);
+      setRecoPhase('filter');
+      hasSeenStylePrefs(user.id).then(seen => {
         if (!seen) setShowPrefs(true);
         else setPage('home');
       });
@@ -122,10 +144,11 @@ function AppInner() {
       const refreshToken = params.get('refresh_token');
       const type         = params.get('type');
       if (accessToken && refreshToken) {
-        await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+        const { data: sessData } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
         // After email confirmation, type === 'signup' → show prefs if not seen
         if (type === 'signup') {
-          const seen = await hasSeenStylePrefs();
+          const uid = sessData.session?.user?.id;
+          const seen = uid ? await hasSeenStylePrefs(uid) : false;
           if (!seen) setShowPrefs(true);
           else setPage('home');
         } else {
@@ -140,7 +163,7 @@ function AppInner() {
 
   // ── Style prefs completed ────────────────────────────────────
   const handlePrefsComplete = async () => {
-    await markStylePrefsSeen();   // never show again for this user
+    if (user) await markStylePrefsSeen(user.id);
     setShowPrefs(false);
     setPage('home');
   };
@@ -195,12 +218,9 @@ function AppInner() {
   switch (page) {
     case 'welcome':
       return <WelcomeScreen onGetStarted={() => {
-        // onGetStarted is called after successful login
-        // bootstrap useEffect will handle showing prefs if needed
-        hasSeenStylePrefs().then(seen => {
-          if (!seen) setShowPrefs(true);
-          else setPage('home');
-        });
+        // onGetStarted is called after successful login; user is set by onAuthStateChange
+        // The user ref may not be updated yet — rely on the useEffect watcher above to
+        // redirect to home/prefs once the auth state resolves.
       }} />;
     case 'home':
       return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;

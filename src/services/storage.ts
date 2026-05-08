@@ -3,30 +3,30 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEYS = {
-  HAS_SEEN_STYLE_PREFS: 'dressify_has_seen_style_prefs',
-  BODY_PHOTO_URI:       'dressify_body_photo_uri',
-  HAS_ONBOARDED:        'dressify_has_onboarded',
+  BODY_PHOTO_URI: 'dressify_body_photo_uri',
+  HAS_ONBOARDED:  'dressify_has_onboarded',
 };
 
-// ── Style Preferences ─────────────────────────────────────────
-// Returns true if user has already completed style preferences
-export async function hasSeenStylePrefs(): Promise<boolean> {
+// ── Style Preferences (per-user) ──────────────────────────────
+// Key is scoped to userId so each account tracks its own flag.
+const stylePrefsKey = (userId: string) => `dressify_has_seen_style_prefs_${userId}`;
+
+export async function hasSeenStylePrefs(userId: string): Promise<boolean> {
   try {
-    const val = await AsyncStorage.getItem(KEYS.HAS_SEEN_STYLE_PREFS);
+    const val = await AsyncStorage.getItem(stylePrefsKey(userId));
     return val === 'true';
   } catch { return false; }
 }
 
-export async function markStylePrefsSeen(): Promise<void> {
+export async function markStylePrefsSeen(userId: string): Promise<void> {
   try {
-    await AsyncStorage.setItem(KEYS.HAS_SEEN_STYLE_PREFS, 'true');
+    await AsyncStorage.setItem(stylePrefsKey(userId), 'true');
   } catch {}
 }
 
-// Reset when user logs out (so new users on same device see it)
-export async function clearStylePrefsSeen(): Promise<void> {
+export async function clearStylePrefsSeen(userId: string): Promise<void> {
   try {
-    await AsyncStorage.removeItem(KEYS.HAS_SEEN_STYLE_PREFS);
+    await AsyncStorage.removeItem(stylePrefsKey(userId));
   } catch {}
 }
 

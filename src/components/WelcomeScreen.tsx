@@ -7,12 +7,64 @@ import {
   ActivityIndicator, Alert, SafeAreaView,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Shirt, X, Mail, Lock, User, Eye, EyeOff } from 'lucide-react-native';
+import { X, Mail, Lock, User, Eye, EyeOff } from 'lucide-react-native';
+import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { useAuth } from '../context/AuthContext';
 
 const { height } = Dimensions.get('window');
 
 interface Props { onGetStarted: () => void; }
+
+// ── Hanger icon (matches app icon) ───────────────────────────
+function HangerIcon({ size = 96 }: { size?: number }) {
+  const sw = size * 0.048;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      {/* Hook arc — small semicircle at top */}
+      <Path
+        d="M 44.3 17.5 A 5.7 5.7 0 0 1 55.7 17.5"
+        fill="none"
+        stroke="white"
+        strokeWidth={sw}
+        strokeLinecap="round"
+      />
+      {/* Hook stem */}
+      <Path
+        d="M 50 23.2 L 50 28.5"
+        fill="none"
+        stroke="white"
+        strokeWidth={sw}
+        strokeLinecap="round"
+      />
+      {/* Left shoulder — straight diagonal */}
+      <Path
+        d="M 50 28.5 C 45 30.5, 15.5 62.5, 7.5 70.0"
+        fill="none"
+        stroke="white"
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Right shoulder — straight diagonal */}
+      <Path
+        d="M 50 28.5 C 55 30.5, 84.5 62.5, 92.5 70.0"
+        fill="none"
+        stroke="white"
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Bottom bar */}
+      <Path
+        d="M 7.5 70.0 L 92.5 70.0"
+        fill="none"
+        stroke="white"
+        strokeWidth={sw}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
 
 // ── Small helpers ─────────────────────────────────────────────
 const GIcon = () => (
@@ -289,11 +341,11 @@ export function WelcomeScreen({ onGetStarted }: Props) {
       <View style={s.center}>
         {/* Logo */}
         <LinearGradient
-          colors={['#f8c0c8', '#a8d8ea']}
+          colors={['#f9c4ce', '#a8d8ea']}
           start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
           style={s.logoBox}
         >
-          <Shirt size={72} color="white" strokeWidth={1.5} />
+          <HangerIcon size={96} />
         </LinearGradient>
 
         {/* Title */}
@@ -358,10 +410,10 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#fff5f8' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, gap: 28 },
   logoBox: {
-    width: 150, height: 180, borderRadius: 28,
+    width: 148, height: 148, borderRadius: 40,
     alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4, shadowRadius: 20, elevation: 10,
+    shadowColor: '#e8a0b0', shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45, shadowRadius: 24, elevation: 12,
   },
   appName: { fontSize: 52, color: '#5c474a', fontFamily: 'PlusJakartaSans_700Bold', letterSpacing: -1 },
   tagline: { fontSize: 17, color: '#8b7b7e', fontFamily: 'PlusJakartaSans_500Medium' },

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, SafeAreaView, Dimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, SafeAreaView, Dimensions, ActivityIndicator } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Sparkles } from 'lucide-react-native';
+import { saveUserPreferences } from '../services/api';
 
 const { width } = Dimensions.get('window');
 
@@ -37,6 +38,7 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [selectedColors, setSelectedColors] = useState<string[]>([]);
   const [step, setStep] = useState<1 | 2>(1);
+  const [saving, setSaving] = useState(false);
 
   const toggleStyle = (id: string) =>
     setSelectedStyles(p => p.includes(id) ? p.filter(s => s !== id) : [...p, id]);
@@ -45,6 +47,15 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
     setSelectedColors(p => p.includes(id) ? p.filter(c => c !== id) : [...p, id]);
 
   const canContinue = step === 1 ? selectedStyles.length > 0 : selectedColors.length > 0;
+
+  const handleFinish = async () => {
+    setSaving(true);
+    try {
+      await saveUserPreferences({ styles: selectedStyles, colors: selectedColors });
+    } catch {}
+    setSaving(false);
+    onComplete();
+  };
 
   return (
     <View style={s.root}>
@@ -149,8 +160,8 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
           )}
 
           <TouchableOpacity
-            onPress={() => step === 1 ? setStep(2) : onComplete()}
-            disabled={!canContinue}
+            onPress={() => step === 1 ? setStep(2) : handleFinish()}
+            disabled={!canContinue || saving}
             style={{ flex: 1 }}
             activeOpacity={0.85}
           >
@@ -159,9 +170,13 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
               style={s.ctaBtn}
             >
-              <Text style={[s.ctaBtnTxt, !canContinue && { color: '#9ca3af' }]}>
-                {step === 1 ? 'Continue →' : '✨ Start My Style Journey'}
-              </Text>
+              {saving ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={[s.ctaBtnTxt, !canContinue && { color: '#9ca3af' }]}>
+                  {step === 1 ? 'Continue →' : '✨ Start My Style Journey'}
+                </Text>
+              )}
             </LinearGradient>
           </TouchableOpacity>
         </View>
