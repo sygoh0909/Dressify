@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, StatusBar } from 'react-native';
 import { Home, Shirt, Sparkles, Calendar, User } from 'lucide-react-native';
 
 interface BottomNavigationProps {
@@ -16,7 +16,7 @@ const NAV = [
 
 export function BottomNavigation({ currentPage, onNavigate }: BottomNavigationProps) {
   return (
-    <View style={s.bar}>
+    <View style={[s.bar, Platform.OS === 'android' && { paddingBottom: (StatusBar.currentHeight ?? 24) }]}>
       {NAV.map(({ id, label, Icon }) => {
         const active = currentPage === id;
         return (
@@ -38,8 +38,6 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#f3f4f6',
     paddingTop: 10,
-    // iOS: SafeAreaView already handles the home-indicator inset above us.
-    // Android: add enough room to clear both gesture-nav bar and 3-button nav.
     paddingBottom: Platform.OS === 'ios' ? 8 : 24,
     paddingHorizontal: 8,
     shadowColor: '#000',

@@ -708,7 +708,6 @@ export function OutfitRecommendationsSwipe({
 
         <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 80 }} showsVerticalScrollIndicator={false}>
           <View style={{ alignItems: 'center', marginBottom: 24 }}>
-            <Text style={s.finishedEmoji}>✨</Text>
             <Text style={s.finishedTitle}>{`That's all ${queue.length} look${queue.length !== 1 ? 's' : ''}!`}</Text>
             <Text style={s.finishedSub}>
               {liked.length === 0

@@ -277,8 +277,9 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
 
         {/* Header */}
         <View style={styles.header}>
+          <View style={{ width: 36 }} />
           <Text style={styles.headerTitle}>Mix & Match</Text>
-          {count > 0 && (
+          {count > 0 ? (
             <TouchableOpacity
               onPress={() => {
                 setCanvasItems([]);
@@ -290,6 +291,8 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
             >
               <X size={17} color="#6b7280" />
             </TouchableOpacity>
+          ) : (
+            <View style={{ width: 36 }} />
           )}
         </View>
 
