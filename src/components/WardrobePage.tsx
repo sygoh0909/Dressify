@@ -193,6 +193,16 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
 
     if (cached !== undefined) return; // already have it, nothing to fetch
 
+    // Skip bg removal if image is already a PNG (bg already removed at upload time)
+    const isPng = item.image?.toLowerCase().includes('.png');
+    if (isPng) {
+      onBgRemovedCache?.(prev => ({ ...prev, [item.id]: item.image }));
+      setCanvasItems(prev =>
+        prev.map(c => c.item.id === item.id && c.slot === slot ? { ...c, bgRemovedUri: item.image } : c),
+      );
+      return;
+    }
+
     // Fetch bg-removed version in background
     if (item.image?.startsWith('http')) {
       try {
