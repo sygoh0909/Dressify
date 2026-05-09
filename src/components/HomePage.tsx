@@ -71,9 +71,10 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
 
   const doDelete = () => {
     if (!selected) return;
-    deleteClothingItem(selected.id);
-    onFavsChange(favIds.filter(f => f !== selected.id));
+    const id = selected.id;
     closeDetail();
+    onFavsChange(favIds.filter(f => f !== id));
+    deleteClothingItem(id);
   };
 
   // ── Camera — opens device camera ────────────────────────────
@@ -282,7 +283,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                 <View style={s.handle} />
                 <View style={s.sheetHdr}>
                   <Text style={s.sheetTitle}>
-                    {editing ? 'Edit Item' : delConfirm ? 'Confirm Delete' : 'Item Details'}
+                    {editing ? 'Edit Item' : 'Item Details'}
                   </Text>
                   <TouchableOpacity onPress={closeDetail} style={s.closeBtn} hitSlop={10}>
                     <X size={22} color="#374151" />
@@ -332,22 +333,6 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                           </TouchableOpacity>
                         </View>
 
-                      ) : delConfirm ? (
-                        /* DELETE CONFIRM */
-                        <View style={s.section}>
-                          <View style={s.delBox}>
-                            <Text style={s.delTitle}>Delete this item?</Text>
-                            <Text style={s.delSub}>"{selected.name}" will be permanently removed.</Text>
-                          </View>
-                          <TouchableOpacity onPress={doDelete} style={[s.delBtn, { marginTop: 16 }]}>
-                            <Trash2 size={18} color="white" />
-                            <Text style={s.delBtnTxt}>Yes, Delete</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => setDelConfirm(false)} style={[s.cancelBtn, { marginTop: 12 }]}>
-                            <Text style={s.cancelTxt}>Cancel</Text>
-                          </TouchableOpacity>
-                        </View>
-
                       ) : (
                         /* VIEW */
                         <View style={s.section}>
@@ -383,7 +368,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                             </LinearGradient>
                           </TouchableOpacity>
 
-                          <TouchableOpacity onPress={() => setDelConfirm(true)} style={[s.deleteOutlineBtn, { marginTop: 12 }]}>
+                          <TouchableOpacity onPress={doDelete} style={[s.deleteOutlineBtn, { marginTop: 12 }]}>
                             <Trash2 size={18} color="#dc2626" />
                             <Text style={{ color: '#dc2626', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 15 }}>Delete Item</Text>
                           </TouchableOpacity>

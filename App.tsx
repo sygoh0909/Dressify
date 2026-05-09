@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import {
@@ -19,6 +19,9 @@ import {
 import {
   getWardrobeItems, addWardrobeItem,
   updateWardrobeItem, deleteWardrobeItem,
+  getSavedOutfits, deleteSavedOutfit,
+  getFavourites, deleteFavourite,
+  getCalendarEvents, deleteCalendarEvent,
 } from './src/services/api';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { StylePreferencesScreen } from './src/components/StylePreferencesScreen';
@@ -192,8 +195,68 @@ function AppInner() {
   };
 
   const deleteItem = async (id: string) => {
-    setItems(p => p.filter(i => i.id !== id));
-    try { await deleteWardrobeItem(id); } catch {}
+    // Fetch all related outfits and calendar events that contain this item
+    let affectedSaved: { id: string; name: string }[] = [];
+    let affectedFavs: { id: string; name: string }[] = [];
+    let affectedEvents: { id: string; outfitName: string; date: string }[] = [];
+    try {
+      const [saved, favs, events] = await Promise.all([
+        getSavedOutfits(), getFavourites(), getCalendarEvents(),
+      ]);
+      affectedSaved  = saved.filter(o => o.itemIds?.includes(id)).map(o => ({ id: o.id, name: o.name }));
+      affectedFavs   = favs.filter(o => o.itemIds?.includes(id)).map(o => ({ id: o.id, name: o.name }));
+      affectedEvents = (events as any[])
+        .filter(e => (e.itemIds ?? []).includes(id))
+        .map(e => ({ id: e.id, date: e.date, outfitName: e.outfitName }));
+    } catch {}
+
+    const totalOutfits = affectedSaved.length + affectedFavs.length;
+    const totalEvents  = affectedEvents.length;
+    const hasRelated   = totalOutfits > 0 || totalEvents > 0;
+
+    const outfitNames = [
+      ...affectedSaved.map(o => o.name),
+      ...affectedFavs.map(o => o.name),
+    ];
+    const uniqueOutfitNames = [...new Set(outfitNames)];
+
+    let message = 'This item will be permanently removed from your wardrobe.';
+    if (hasRelated) {
+      const lines: string[] = [];
+      if (uniqueOutfitNames.length > 0) {
+        lines.push(
+          `${totalOutfits} saved outfit${totalOutfits !== 1 ? 's' : ''} will also be deleted:\n` +
+          uniqueOutfitNames.slice(0, 5).map(n => `  · ${n}`).join('\n') +
+          (uniqueOutfitNames.length > 5 ? `\n  · ...and ${uniqueOutfitNames.length - 5} more` : ''),
+        );
+      }
+      if (totalEvents > 0) {
+        lines.push(`${totalEvents} calendar event${totalEvents !== 1 ? 's' : ''} will also be removed.`);
+      }
+      message = lines.join('\n\n');
+    }
+
+    Alert.alert(
+      hasRelated ? 'Delete item & related outfits?' : 'Delete item?',
+      message,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setItems(p => p.filter(i => i.id !== id));
+            setCalPlans(p => p.filter(e => !(e.itemIds ?? []).includes(id)));
+            await Promise.allSettled([
+              deleteWardrobeItem(id),
+              ...affectedSaved.map(o => deleteSavedOutfit(o.id)),
+              ...affectedFavs.map(o => deleteFavourite(o.id)),
+              ...affectedEvents.map(e => deleteCalendarEvent(e.id)),
+            ]);
+          },
+        },
+      ],
+    );
   };
 
   // ── Loading states ────────────────────────────────────────────

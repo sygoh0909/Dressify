@@ -9,7 +9,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Save, X, Calendar, Check, Sparkles, Shirt, Zap } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
-import { saveOutfit, removeBgFromUrl } from '../services/api';
+import { saveOutfit, getSavedOutfits, removeBgFromUrl } from '../services/api';
 import type { ClothingItem } from '../../App';
 
 const { width } = Dimensions.get('window');
@@ -251,6 +251,14 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
     if (!outfitName.trim() || saving) return;
     setSaving(true);
     try {
+      const currentIds = canvasItems.map(ci => ci.item.id).sort().join(',');
+      const existing = await getSavedOutfits();
+      const duplicate = existing.some(o => [...(o.itemIds ?? [])].sort().join(',') === currentIds);
+      if (duplicate) {
+        setSaving(false);
+        Alert.alert('Already saved', 'This outfit combination is already in your saved outfits.');
+        return;
+      }
       await saveOutfit({
         name: outfitName.trim(),
         itemIds: canvasItems.map(ci => ci.item.id),

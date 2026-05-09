@@ -1,20 +1,20 @@
 // src/components/OutfitRecommendationsSwipe.tsx
 import { useState, useRef, useCallback, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet,
+  View, Text, TouchableOpacity, StyleSheet, Alert,
   Animated, PanResponder, Dimensions, SafeAreaView, Modal,
   Pressable, Image, ScrollView, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
-import { addFavourite } from '../services/api';
+import { addFavourite, getFavourites, getCalendarEvents } from '../services/api';
 import { OUTFIT_OCCASIONS, COLORS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
-const { width } = Dimensions.get('window');
+const { width, height: screenHeight } = Dimensions.get('window');
 const SWIPE_THRESHOLD = width * 0.3;
-const CARD_H = 420;
+const CARD_H = Math.min(420, screenHeight * 0.46);
 const MAX_OUTFITS = 5;
 
 // ── Types ──────────────────────────────────────────────────────
@@ -423,6 +423,19 @@ export function OutfitRecommendationsSwipe({
   const [datePickerOutfit, setDatePickerOutfit] = useState<RecommendedOutfit | null>(null);
   const [scheduledDate, setScheduledDate] = useState<string | null>(null);
 
+  // Cache of already-saved item ID sets for duplicate detection
+  const savedFavItemSets = useRef<string[][]>([]);
+  const savedCalEvents = useRef<{ date: string; itemIds: string[] }[]>([]);
+
+  useEffect(() => {
+    getFavourites().then(favs => {
+      savedFavItemSets.current = favs.map(f => [...(f.itemIds ?? [])].sort());
+    }).catch(() => {});
+    getCalendarEvents().then((events: any[]) => {
+      savedCalEvents.current = events.map(e => ({ date: e.date, itemIds: (e.itemIds ?? []) as string[] }));
+    }).catch(() => {});
+  }, []);
+
   const pan = useRef(new Animated.ValueXY()).current;
   const stateRef = useRef({ currentIdx, queue, liked, phase });
   useEffect(() => { stateRef.current = { currentIdx, queue, liked, phase }; }, [currentIdx, queue, liked, phase]);
@@ -438,6 +451,11 @@ export function OutfitRecommendationsSwipe({
   const likeOpacity = pan.x.interpolate({ inputRange: [0, SWIPE_THRESHOLD], outputRange: [0, 1], extrapolate: 'clamp' });
   const nopeOpacity = pan.x.interpolate({ inputRange: [-SWIPE_THRESHOLD, 0], outputRange: [1, 0], extrapolate: 'clamp' });
 
+  const isSameFavourite = (itemIds: string[]) => {
+    const sorted = [...itemIds].sort().join(',');
+    return savedFavItemSets.current.some(s => s.join(',') === sorted);
+  };
+
   const doAdvance = useCallback((dir: 'left' | 'right') => {
     const { currentIdx: idx, queue: q, liked: l } = stateRef.current;
     const outfit = q[idx];
@@ -446,7 +464,12 @@ export function OutfitRecommendationsSwipe({
       const next = [...l, outfit];
       stateRef.current.liked = next;
       setLiked(next);
-      addFavourite({ name: outfit.name, itemIds: outfit.itemIds, occasion: outfit.occasion }).catch(() => {});
+      if (isSameFavourite(outfit.itemIds)) {
+        Alert.alert('Already in favourites', 'This outfit combination is already saved to your favourites.');
+      } else {
+        savedFavItemSets.current = [...savedFavItemSets.current, [...outfit.itemIds].sort()];
+        addFavourite({ name: outfit.name, itemIds: outfit.itemIds, occasion: outfit.occasion }).catch(() => {});
+      }
     }
     const toX = dir === 'right' ? width + 100 : -width - 100;
     Animated.timing(pan, { toValue: { x: toX, y: 0 }, duration: 260, useNativeDriver: false }).start(() => {
@@ -522,8 +545,16 @@ export function OutfitRecommendationsSwipe({
 
   const handleDateConfirmed = (dateKey: string) => {
     if (!datePickerOutfit) return;
+    const sorted = [...datePickerOutfit.itemIds].sort().join(',');
+    const alreadyOnDate = savedCalEvents.current.some(
+      e => e.date === dateKey && [...e.itemIds].sort().join(',') === sorted,
+    );
+    if (alreadyOnDate) {
+      Alert.alert('Already scheduled', 'This outfit is already on your calendar for that date.');
+      return;
+    }
+    savedCalEvents.current = [...savedCalEvents.current, { date: dateKey, itemIds: datePickerOutfit.itemIds }];
     setScheduledDate(dateKey);
-    // Navigate to calendar with the outfit and the chosen date pre-selected
     onNavigate('calendar', { ...datePickerOutfit, selectedDate: dateKey });
   };
 
@@ -858,7 +889,7 @@ const s = StyleSheet.create({
   dotActive: { backgroundColor: '#f8c0c8', width: 22, borderRadius: 4 },
   dotDone:   { backgroundColor: '#f8c0c8', opacity: 0.35 },
 
-  cardArea: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  cardArea: { height: CARD_H + 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   cardWrap: {
     width: '100%', borderRadius: 28, overflow: 'hidden',
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.2, shadowRadius: 24, elevation: 12,

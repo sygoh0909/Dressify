@@ -588,10 +588,8 @@ function SingleAddPage({
 
   const handleDelete = () => {
     if (!editItem || !deleteClothingItem) return;
-    Alert.alert('Delete Item', `Remove "${editItem.name}" from your wardrobe?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => { deleteClothingItem(editItem.id); onNavigate('home'); } },
-    ]);
+    onNavigate('home');
+    deleteClothingItem(editItem.id);
   };
 
   const canSave = name.trim().length > 0 && category.length > 0 && !saving && !bgRemoving;

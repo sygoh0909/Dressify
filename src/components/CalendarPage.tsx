@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert,
   Modal, Pressable, SafeAreaView, Image, ActivityIndicator, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -67,12 +67,20 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
   useEffect(() => {
     if (!outfitToSchedule) return;
     const name = outfitToSchedule.name ?? outfitToSchedule.outfitName ?? 'My Outfit';
-    const itemIds = outfitToSchedule.itemIds ?? [];
+    const itemIds: string[] = outfitToSchedule.itemIds ?? [];
     const targetDate: string = outfitToSchedule.selectedDate ?? todayKey;
 
     const [y, m] = targetDate.split('-').map(Number);
     setCurrent(new Date(y, m - 1, 1));
     setSelectedDate(targetDate);
+
+    const existingOnDate = plans.find(x => x.date === targetDate);
+    const incomingSorted = [...itemIds].sort().join(',');
+    const existingSorted = [...(existingOnDate?.itemIds ?? [])].sort().join(',');
+    if (existingOnDate && incomingSorted === existingSorted) {
+      Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.');
+      return;
+    }
 
     scheduleOutfit({ date: targetDate, outfitName: name, outfitType: 'favorite', itemIds })
       .then(saved => {
@@ -101,8 +109,14 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
 
   const assignOutfit = (outfit: SavedOutfit, type: 'saved' | 'favorite') => {
     if (!selectedDate) return;
-    // Remove any existing plan for this date first (delete from backend)
     const existing = plans.find(x => x.date === selectedDate);
+    const incomingSorted = [...(outfit.itemIds ?? [])].sort().join(',');
+    const existingSorted = [...(existing?.itemIds ?? [])].sort().join(',');
+    if (existing && incomingSorted === existingSorted) {
+      Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.');
+      setShowPicker(false);
+      return;
+    }
     if (existing?.id) deleteCalendarEvent(existing.id).catch(() => {});
 
     scheduleOutfit({ date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds })
