@@ -461,6 +461,7 @@ function SingleAddPage({
   const [detecting, setDetecting]     = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [visibilityWarning, setVisibilityWarning] = useState<string | null>(null);
+  const [personDetected, setPersonDetected] = useState(false);
   const [qualityIssues, setQualityIssues] = useState<string[]>([]);
 
   useEffect(() => {
@@ -489,20 +490,22 @@ function SingleAddPage({
     setDetecting(true);
     setDetectError(null);
     setVisibilityWarning(null);
+    setPersonDetected(false);
     setQualityIssues([]);
     try {
       const result = await analyzeImage(uri);
       const msg = result.visibilityMessage?.toLowerCase() ?? '';
-      const personDetected = !result.visibilityOk && (
+      const hasPerson = !result.visibilityOk && (
         msg.includes('person') || msg.includes('model') || msg.includes('human') ||
         msg.includes('face') || msg.includes('body') || msg.includes('worn')
       );
+      if (hasPerson) {
+        setPersonDetected(true);
+        setVisibilityWarning('Photo contains a person. Please upload a photo of the clothing item on its own.');
+        return;
+      }
       if (!result.visibilityOk && result.visibilityMessage) {
-        setVisibilityWarning(
-          personDetected
-            ? 'It looks like someone is wearing this item. Please take a photo of the clothing on its own for best results.'
-            : result.visibilityMessage
-        );
+        setVisibilityWarning(result.visibilityMessage);
       }
       if (result.qualityIssues.length > 0) setQualityIssues(result.qualityIssues);
       const detected = result.item.category
@@ -553,6 +556,10 @@ function SingleAddPage({
 
   const handleSave = async () => {
     if (!name.trim() || !category) return;
+    if (personDetected) {
+      Alert.alert('Photo not allowed', 'Please upload a photo of the clothing item on its own, without a person wearing it.');
+      return;
+    }
     setSaving(true); setSaveError(null);
     try {
       let imageUrl = imageUri;

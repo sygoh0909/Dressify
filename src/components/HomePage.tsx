@@ -211,12 +211,14 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
         />
 
         {/* FAB */}
-        <TouchableOpacity onPress={() => setShowAdd(true)} activeOpacity={0.85} style={s.fabWrap}>
-          <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.fab}>
-            <Plus size={20} color="white" />
-            <Text style={s.fabTxt}>Add Items</Text>
-          </LinearGradient>
-        </TouchableOpacity>
+        <View style={s.fabWrap}>
+          <TouchableOpacity onPress={() => setShowAdd(true)} activeOpacity={0.85}>
+            <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.fab}>
+              <Plus size={20} color="white" />
+              <Text style={s.fabTxt}>Add Items</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
 
         <BottomNavigation currentPage="home" onNavigate={onNavigate} />
 
@@ -445,7 +447,7 @@ const s = StyleSheet.create({
   emptyTitle: { fontSize: 16, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#6b7280' },
   emptySub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
 
-  fabWrap: { position: 'absolute', bottom: 90, right: 20, borderRadius: 100, shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.5, shadowRadius: 14, elevation: 10 },
+  fabWrap: { alignItems: 'flex-end', paddingVertical: 10, paddingHorizontal: 20, backgroundColor: 'transparent', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.5, shadowRadius: 14, elevation: 10 },
   fab: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 22, paddingVertical: 16, borderRadius: 100 },
   fabTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
 

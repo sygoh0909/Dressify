@@ -1,18 +1,124 @@
 // src/components/WardrobePage.tsx
 // Mix & Match — drag-and-drop canvas with bg-removed garments + smart suggestions
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Modal, Pressable, SafeAreaView, Dimensions, Image,
   TextInput, Alert, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Save, X, Calendar, Check, Sparkles, Shirt, Zap } from 'lucide-react-native';
+import { Save, X, Calendar, Check, Sparkles, Shirt, Zap, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
-import { saveOutfit, getSavedOutfits, removeBgFromUrl } from '../services/api';
+import { saveOutfit, removeBgFromUrl } from '../services/api';
+import type { SavedOutfit } from '../services/api';
 import type { ClothingItem } from '../../App';
 
 const { width } = Dimensions.get('window');
+
+const MONTH_LONG = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DAY_LABELS = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+const _today     = new Date();
+const todayKey   = `${_today.getFullYear()}-${String(_today.getMonth()+1).padStart(2,'0')}-${String(_today.getDate()).padStart(2,'0')}`;
+
+function ScheduleDatePicker({ visible, onClose, onConfirm }: {
+  visible: boolean; onClose: () => void; onConfirm: (dateKey: string) => void;
+}) {
+  const [current, setCurrent] = useState(new Date(_today.getFullYear(), _today.getMonth(), 1));
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const year = current.getFullYear();
+  const month = current.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDay = new Date(year, month, 1).getDay();
+  const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const dk = (day: number) => `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
+      <Pressable style={sdp.overlay} onPress={onClose}>
+        <Pressable style={sdp.sheet} onPress={() => {}}>
+          <View style={sdp.handle} />
+          <Text style={sdp.title}>Pick a Date</Text>
+          <Text style={sdp.sub}>Choose when to wear this outfit</Text>
+          <View style={sdp.monthRow}>
+            <TouchableOpacity onPress={() => setCurrent(new Date(year, month - 1, 1))} style={sdp.navBtn} hitSlop={8}>
+              <ChevronLeft size={20} color="#374151" />
+            </TouchableOpacity>
+            <Text style={sdp.monthTxt}>{MONTH_LONG[month]} {year}</Text>
+            <TouchableOpacity onPress={() => setCurrent(new Date(year, month + 1, 1))} style={sdp.navBtn} hitSlop={8}>
+              <ChevronRight size={20} color="#374151" />
+            </TouchableOpacity>
+          </View>
+          <View style={sdp.dayRow}>
+            {DAY_LABELS.map(d => <Text key={d} style={sdp.dayLabel}>{d}</Text>)}
+          </View>
+          <View style={sdp.grid}>
+            {cells.map((day, i) => {
+              if (!day) return <View key={`e-${i}`} style={sdp.cell} />;
+              const key = dk(day);
+              const isSel = key === selected;
+              const isToday = key === todayKey;
+              const isPast = key < todayKey;
+              return (
+                <TouchableOpacity key={key} style={sdp.cell} onPress={() => !isPast && setSelected(key)} activeOpacity={isPast ? 1 : 0.75}>
+                  {isSel ? (
+                    <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={sdp.circle}>
+                      <Text style={sdp.dayNumSel}>{day}</Text>
+                    </LinearGradient>
+                  ) : (
+                    <View style={[sdp.circle, isToday && sdp.circleToday, isPast && sdp.circlePast]}>
+                      <Text style={[sdp.dayNum, isToday && sdp.dayNumToday, isPast && sdp.dayNumPast]}>{day}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <TouchableOpacity onPress={() => { if (selected) { onConfirm(selected); onClose(); } }} disabled={!selected} activeOpacity={0.85} style={{ marginTop: 16 }}>
+            <LinearGradient
+              colors={selected ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+              style={sdp.confirmBtn}
+            >
+              <Calendar size={18} color={selected ? 'white' : '#9ca3af'} />
+              <Text style={[sdp.confirmTxt, !selected && { color: '#9ca3af' }]}>
+                {selected
+                  ? `Schedule for ${MONTH_LONG[new Date(selected+'T00:00:00').getMonth()]} ${new Date(selected+'T00:00:00').getDate()}`
+                  : 'Select a date first'}
+              </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const sdp = StyleSheet.create({
+  overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet:       { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 48 },
+  handle:      { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 20 },
+  title:       { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827', marginBottom: 4 },
+  sub:         { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 16 },
+  monthRow:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  navBtn:      { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
+  monthTxt:    { fontSize: 16, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  dayRow:      { flexDirection: 'row', marginBottom: 6 },
+  dayLabel:    { flex: 1, textAlign: 'center', fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#9ca3af' },
+  grid:        { flexDirection: 'row', flexWrap: 'wrap' },
+  cell:        { width: '14.28%', alignItems: 'center', paddingVertical: 3 },
+  circle:      { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  circleToday: { borderWidth: 2, borderColor: '#f8c0c8' },
+  circlePast:  { opacity: 0.3 },
+  dayNum:      { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#374151' },
+  dayNumSel:   { fontSize: 14, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  dayNumToday: { fontFamily: 'PlusJakartaSans_700Bold', color: '#f8c0c8' },
+  dayNumPast:  { color: '#9ca3af' },
+  confirmBtn:  { height: 52, borderRadius: 100, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  confirmTxt:  { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+});
+
 const CANVAS_H = 340;
 const CANVAS_W = width - 32;
 const CARD_W   = (width - 52) / 3;
@@ -65,6 +171,8 @@ interface WardrobePageProps {
   onCanvasChange?: (ids: string[]) => void;
   bgRemovedCache?: Record<string, string>;
   onBgRemovedCache?: (updater: (prev: Record<string, string>) => Record<string, string>) => void;
+  savedOutfits?: SavedOutfit[];
+  favOutfits?: SavedOutfit[];
 }
 
 // ── Draggable canvas item ──────────────────────────────────────
@@ -138,13 +246,14 @@ function DraggableItem({
 }
 
 // ── Main component ─────────────────────────────────────────────
-export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange, bgRemovedCache = {}, onBgRemovedCache }: WardrobePageProps) {
+export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange, bgRemovedCache = {}, onBgRemovedCache, savedOutfits = [], favOutfits = [] }: WardrobePageProps) {
   const [selectedCat, setSelectedCat] = useState<Cat>('Tops');
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [showSave, setShowSave]       = useState(false);
   const [outfitName, setOutfitName]   = useState('');
   const [saving, setSaving]           = useState(false);
   const [saved, setSaved]             = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
   const [topItemId, setTopItemId]     = useState<string | null>(null); // z-order
   const restoredRef = useRef(false);
 
@@ -247,18 +356,21 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
   const isOnCanvas = (item: ClothingItem) =>
     canvasItems.some(ci => ci.item.id === item.id);
 
+  const canvasKey = useMemo(
+    () => canvasItems.map(ci => ci.item.id).sort().join(','),
+    [canvasItems],
+  );
+
+  const isDuplicate = useMemo(() => {
+    if (!canvasKey) return false;
+    const all = [...savedOutfits, ...favOutfits];
+    return all.some(o => [...(o.itemIds ?? [])].sort().join(',') === canvasKey);
+  }, [canvasKey, savedOutfits, favOutfits]);
+
   const handleSave = async () => {
     if (!outfitName.trim() || saving) return;
     setSaving(true);
     try {
-      const currentIds = canvasItems.map(ci => ci.item.id).sort().join(',');
-      const existing = await getSavedOutfits();
-      const duplicate = existing.some(o => [...(o.itemIds ?? [])].sort().join(',') === currentIds);
-      if (duplicate) {
-        setSaving(false);
-        Alert.alert('Already saved', 'This outfit combination is already in your saved outfits.');
-        return;
-      }
       await saveOutfit({
         name: outfitName.trim(),
         itemIds: canvasItems.map(ci => ci.item.id),
@@ -448,32 +560,55 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
             )}
           </View>
 
-          <View style={{ height: 160 }} />
+          <View style={{ height: count > 0 ? 8 : 8 }} />
         </ScrollView>
 
         {/* ── Bottom action bar ── */}
         {count > 0 && (
           <View style={styles.bottomBar}>
             <TouchableOpacity
-              onPress={() => onNavigate('calendar', { outfitName: outfitName || 'My Outfit' })}
+              onPress={() => setShowSchedule(true)}
               style={styles.calBtn} activeOpacity={0.8}
             >
               <Calendar size={18} color="#a8d8ea" />
               <Text style={styles.calBtnTxt}>Schedule</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setShowSave(true)} activeOpacity={0.85} style={{ flex: 1 }}>
+            <TouchableOpacity
+              onPress={() => {
+                if (isDuplicate) {
+                  Alert.alert('Already saved', 'This outfit combination is already in your saved outfits.');
+                  return;
+                }
+                setShowSave(true);
+              }}
+              activeOpacity={0.85}
+              style={{ flex: 1 }}
+            >
               <LinearGradient
-                colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                colors={isDuplicate ? ['#e5e7eb', '#e5e7eb'] : ['#f8c0c8', '#a8d8ea']}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
                 style={styles.saveBtn}
               >
-                <Save size={18} color="white" />
-                <Text style={styles.saveBtnTxt}>Save Look · {count} piece{count !== 1 ? 's' : ''}</Text>
+                <Save size={18} color={isDuplicate ? '#9ca3af' : 'white'} />
+                <Text style={[styles.saveBtnTxt, isDuplicate && { color: '#9ca3af' }]}>
+                  {isDuplicate ? 'Already Saved' : `Save Look · ${count} piece${count !== 1 ? 's' : ''}`}
+                </Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
         )}
 
         <BottomNavigation currentPage="wardrobe" onNavigate={onNavigate} />
+
+        <ScheduleDatePicker
+          visible={showSchedule}
+          onClose={() => setShowSchedule(false)}
+          onConfirm={(dateKey) => onNavigate('calendar', {
+            outfitName: 'My Outfit',
+            itemIds: canvasItems.map(ci => ci.item.id),
+            selectedDate: dateKey,
+          })}
+        />
 
         {/* ── Save modal ── */}
         <Modal visible={showSave} transparent animationType="slide" statusBarTranslucent>
@@ -611,7 +746,6 @@ const styles = StyleSheet.create({
   addBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
 
   bottomBar: {
-    position: 'absolute', bottom: 72, left: 0, right: 0,
     flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
     backgroundColor: 'white', borderTopWidth: 1, borderTopColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 10,

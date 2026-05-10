@@ -23,6 +23,7 @@ import {
   getFavourites, deleteFavourite,
   getCalendarEvents, deleteCalendarEvent,
 } from './src/services/api';
+import type { SavedOutfit } from './src/services/api';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { StylePreferencesScreen } from './src/components/StylePreferencesScreen';
 import { HomePage } from './src/components/HomePage';
@@ -61,13 +62,17 @@ function AppInner() {
   const [recoLiked, setRecoLiked]   = useState<any[]>([]);
   const [recoPhase, setRecoPhase]   = useState<'filter' | 'swiping' | 'finished'>('filter');
   const [calPlans, setCalPlans]     = useState<{ date: string; outfitName: string; outfitType: 'saved' | 'favorite'; itemIds?: string[] }[]>([]);
+  const [savedOutfits, setSavedOutfits] = useState<SavedOutfit[]>([]);
+  const [favOutfits, setFavOutfits]     = useState<SavedOutfit[]>([]);
 
   const prevUserRef = useRef<typeof user>(null);
 
   // ── Load wardrobe from DB whenever user is logged in ─────────
   useEffect(() => {
-    if (!user) { setItems([]); setFavIds([]); return; }
+    if (!user) { setItems([]); setFavIds([]); setSavedOutfits([]); setFavOutfits([]); return; }
     getWardrobeItems().then(setItems).catch(() => {});
+    getSavedOutfits().then(setSavedOutfits).catch(() => {});
+    getFavourites().then(setFavOutfits).catch(() => {});
   }, [user]);
 
   // ── On mount: restore session state from storage ─────────────
@@ -105,6 +110,8 @@ function AppInner() {
       setItems([]);
       setFavIds([]);
       setCalPlans([]);
+      setSavedOutfits([]);
+      setFavOutfits([]);
       setWardrobeCanvas([]);
       setBgRemovedCache({});
       setRecoQueue([]);
@@ -247,6 +254,8 @@ function AppInner() {
           onPress: async () => {
             setItems(p => p.filter(i => i.id !== id));
             setCalPlans(p => p.filter(e => !(e.itemIds ?? []).includes(id)));
+            setSavedOutfits(p => p.filter(o => !o.itemIds?.includes(id)));
+            setFavOutfits(p => p.filter(o => !o.itemIds?.includes(id)));
             await Promise.allSettled([
               deleteWardrobeItem(id),
               ...affectedSaved.map(o => deleteSavedOutfit(o.id)),
@@ -288,7 +297,7 @@ function AppInner() {
     case 'home':
       return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;
     case 'wardrobe':
-      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} />;
+      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} savedOutfits={savedOutfits} favOutfits={favOutfits} />;
     case 'outfits':
       return <OutfitRecommendationsSwipe
         onNavigate={nav} clothingItems={items}
@@ -302,7 +311,11 @@ function AppInner() {
     case 'calendar':
       return <CalendarPage onNavigate={nav} outfitToSchedule={navData} clothingItems={items} persistedPlans={calPlans} onPlansChange={setCalPlans} />;
     case 'profile':
-      return <ProfilePage onNavigate={nav} onLogout={handleLogout} clothingItems={items as any} favIds={favIds} />;
+      return <ProfilePage
+        onNavigate={nav} onLogout={handleLogout} clothingItems={items as any} favIds={favIds}
+        savedOutfits={savedOutfits} onSavedOutfitsChange={setSavedOutfits}
+        favOutfits={favOutfits} onFavOutfitsChange={setFavOutfits}
+      />;
     case 'scan':
       return <ScanPage onNavigate={nav} />;
     case 'add-items':

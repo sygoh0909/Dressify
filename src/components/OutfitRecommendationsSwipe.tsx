@@ -518,7 +518,7 @@ export function OutfitRecommendationsSwipe({
     setLoadError(null);
     setFilterWarning(null);
     const result = buildOutfits(clothingItems, selOccasions, selColors);
-    if (!result.outfits.length) { setLoadError('Add at least 2 wardrobe items first.'); return; }
+    if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
     if (result.noColorMatch) {
       setFilterWarning({ type: 'color', suggested: result.suggestedColors });
       return;
@@ -559,7 +559,8 @@ export function OutfitRecommendationsSwipe({
   };
 
   const currentOutfit = queue[currentIdx];
-  const hasEnoughItems = clothingItems.length >= 2;
+  const hasEnoughItems = clothingItems.length >= 2 &&
+    new Set(clothingItems.map(i => i.category)).size >= 2;
 
   // ── Filter phase ───────────────────────────────────────────────
   if (phase === 'filter') return (
@@ -589,7 +590,7 @@ export function OutfitRecommendationsSwipe({
                 {hasEnoughItems ? `${clothingItems.length} wardrobe items` : 'No wardrobe items yet'}
               </Text>
               <Text style={s.photoBannerSub}>
-                {hasEnoughItems ? "We'll mix outfits from your clothes" : 'Add at least 2 items to get recommendations'}
+                {hasEnoughItems ? "We'll mix outfits from your clothes" : 'Add at least 2 items from different categories'}
               </Text>
             </View>
           </TouchableOpacity>
@@ -709,7 +710,7 @@ export function OutfitRecommendationsSwipe({
               >
                 <Sparkles size={20} color={hasEnoughItems ? 'white' : '#9ca3af'} />
                 <Text style={[s.startBtnTxt, !hasEnoughItems && { color: '#9ca3af' }]}>
-                  {hasEnoughItems ? 'Get Suggestions' : 'Add clothes first'}
+                  {hasEnoughItems ? 'Get Suggestions' : 'Add clothes from 2+ categories'}
                 </Text>
               </LinearGradient>
             </TouchableOpacity>

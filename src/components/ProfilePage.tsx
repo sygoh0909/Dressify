@@ -11,7 +11,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
 import {
-  getSavedOutfits, getFavourites,
   deleteSavedOutfit, deleteFavourite,
 } from '../services/api';
 import type { SavedOutfit } from '../services/api';
@@ -21,17 +20,23 @@ interface ProfilePageProps {
   onLogout?: () => void;
   clothingItems?: { id: string; name: string; image: string; category: string; subCategory?: string }[];
   favIds?: string[];
+  savedOutfits?: SavedOutfit[];
+  onSavedOutfitsChange?: (updater: (prev: SavedOutfit[]) => SavedOutfit[]) => void;
+  favOutfits?: SavedOutfit[];
+  onFavOutfitsChange?: (updater: (prev: SavedOutfit[]) => SavedOutfit[]) => void;
 }
 
-export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: ProfilePageProps) {
+export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], savedOutfits = [], onSavedOutfitsChange, favOutfits = [], onFavOutfitsChange }: ProfilePageProps) {
   const { user, signOut } = useAuth();
 
-  const [saved, setSaved]         = useState<SavedOutfit[]>([]);
-  const [favs, setFavs]           = useState<SavedOutfit[]>([]);
+  const saved = savedOutfits;
+  const favs  = favOutfits;
+  const setSaved = (updater: (prev: SavedOutfit[]) => SavedOutfit[]) => onSavedOutfitsChange?.(updater);
+  const setFavs  = (updater: (prev: SavedOutfit[]) => SavedOutfit[]) => onFavOutfitsChange?.(updater);
+
   const [modal, setModal]         = useState<'outfits' | 'favorites' | null>(null);
   const [notifOn, setNotifOn]     = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [statsLoading, setStatsLoading] = useState(true);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [editName, setEditName]       = useState('');
   const [editEmail, setEditEmail]     = useState('');
@@ -45,17 +50,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
   const [detailOutfit, setDetailOutfit] = useState<SavedOutfit | null>(null);
   const [profilePicUri, setProfilePicUri] = useState<string>('');
 
-  const loadData = (showSpinner = false) => {
-    if (showSpinner) setStatsLoading(true);
-    Promise.all([getSavedOutfits(), getFavourites()])
-      .then(([s, f]) => { setSaved(s); setFavs(f); })
-      .catch(() => {})
-      .finally(() => setStatsLoading(false));
-  };
-
-  // Load on mount and refresh every time this screen comes into focus
   useEffect(() => {
-    loadData(saved.length === 0 && favs.length === 0); // only show spinner on first load
     const pic = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? '';
     if (pic) setProfilePicUri(pic);
   }, []);
@@ -165,8 +160,8 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [] }: Pro
 
   const stats = [
     { Icon: ShoppingBag, label: 'Items',      value: String(clothingItems.length), color: '#f8c0c8', type: null },
-    { Icon: Sparkles,    label: 'Outfits',    value: statsLoading ? '–' : String(saved.length), color: '#a8d8ea', type: 'outfits' },
-    { Icon: Heart,       label: 'Favourites', value: String(favIds.length > 0 ? favIds.length : (statsLoading ? '–' : favs.length)), color: '#f8c0c8', type: 'favorites' },
+    { Icon: Sparkles,    label: 'Outfits',    value: String(saved.length), color: '#a8d8ea', type: 'outfits' },
+    { Icon: Heart,       label: 'Favourites', value: String(favIds.length > 0 ? favIds.length : favs.length), color: '#f8c0c8', type: 'favorites' },
   ];
 
   return (
