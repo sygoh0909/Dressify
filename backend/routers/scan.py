@@ -60,6 +60,130 @@ def _check_image_quality(image_bytes: bytes) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Person detection — checks if a human is present in the original image
+# Returns (person_detected: bool, message: str)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _check_for_person(image_bytes: bytes) -> tuple[bool, str]:
+    """
+    Detect whether a person is present using skin-tone pixel analysis.
+    Downsamples to 256px wide for speed. If >=4% of pixels fall in broad
+    skin-tone ranges across multiple ethnicities, flags as person present.
+    """
+    from PIL import Image
+    import numpy as np
+
+    _bilinear = getattr(getattr(Image, "Resampling", None), "BILINEAR", None) or Image.BILINEAR
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        # Downsample for speed
+        scale = 256 / max(img.width, 1)
+        if scale < 1.0:
+            img = img.resize((int(img.width * scale), int(img.height * scale)), _bilinear)
+    except Exception:
+        return False, ""
+
+    arr = np.array(img).astype(np.float32)
+    h, w = arr.shape[:2]
+    total = h * w
+
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    r_g = r - g
+
+    # Broad skin-tone heuristic in RGB covering light to dark skin tones
+    skin_mask = (
+        (r > 60) & (g > 40) & (b > 20) &
+        (r > g) & (r > b) &
+        (r_g > 8) & (r_g < 90) &
+        (r - b > 8) &
+        (r < 250)
+    )
+    skin_fraction = float(skin_mask.sum()) / total
+
+    if skin_fraction > 0.04:
+        return True, (
+            "This photo appears to contain a person wearing the clothing. "
+            "Please upload a photo of the item on its own (e.g. laid flat or on a hanger)."
+        )
+
+    return False, ""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Multi-item detection — checks if more than one clothing item is in the image
+# Returns (multiple_items: bool, message: str)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _check_for_multiple_items(processed_bytes: bytes) -> tuple[bool, str]:
+    """
+    After bg removal, check whether the foreground contains more than one
+    disconnected clothing item by finding gaps in the vertical alpha profile.
+
+    Works on a downsampled image (128px wide) for speed. Looks for a clear
+    horizontal gap (band of transparent rows) that splits the garment into
+    two distinct vertical regions — typical when tops + bottoms are both present.
+    """
+    from PIL import Image
+    import numpy as np
+
+    _bilinear = getattr(getattr(Image, "Resampling", None), "BILINEAR", None) or Image.BILINEAR
+    try:
+        img = Image.open(io.BytesIO(processed_bytes)).convert("RGBA")
+        # Downsample for speed
+        target_w = 128
+        scale = target_w / max(img.width, 1)
+        if scale < 1.0:
+            img = img.resize((target_w, int(img.height * scale)), _bilinear)
+    except Exception:
+        return False, ""
+
+    arr = np.array(img)
+    alpha = arr[:, :, 3]
+    h, w = alpha.shape
+    total = h * w
+
+    opaque = alpha > 30
+    coverage = opaque.sum() / total
+    if coverage < 0.05:
+        return False, ""
+
+    # Row density: fraction of opaque pixels per row
+    row_density = opaque.sum(axis=1) / w  # shape (h,)
+
+    # Find rows that are nearly empty (< 5% opaque) — these are potential gaps
+    gap_rows = row_density < 0.05
+
+    # Find contiguous opaque regions (blobs) separated by gap bands
+    in_blob = False
+    blobs: list[int] = []  # heights of each blob in rows
+    current_blob = 0
+
+    for row_is_gap in gap_rows:
+        if not row_is_gap:
+            in_blob = True
+            current_blob += 1
+        else:
+            if in_blob and current_blob > 0:
+                blobs.append(current_blob)
+                current_blob = 0
+                in_blob = False
+
+    if in_blob and current_blob > 0:
+        blobs.append(current_blob)
+
+    # Count blobs that are each at least 15% of the image height
+    significant = [b for b in blobs if b >= h * 0.15]
+
+    if len(significant) >= 2:
+        return True, (
+            "This photo appears to contain more than one clothing item. "
+            "Please upload one item per photo (e.g. tops and bottoms separately)."
+        )
+
+    return False, ""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Garment visibility check — ensures the full garment is visible
 # Returns (ok, message) where message is shown to user on failure
 # ─────────────────────────────────────────────────────────────────────────────
@@ -68,10 +192,8 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
     """
     After bg removal, check whether enough of the garment is visible.
     Rules:
-    - Garment pixels (non-transparent) must cover at least 15% of the image
-    - Garment must not be heavily cropped at top or bottom edges
-      (top 5% and bottom 5% rows should each have < 40% opaque pixels —
-       if they're mostly opaque the item is cut off)
+    - Garment pixels (non-transparent) must cover at least 8% of the image
+    - Garment must not be heavily cropped at top, bottom, left, or right edges
     """
     from PIL import Image
     import numpy as np
@@ -94,10 +216,13 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
             "Please retake the photo against a plain, light background."
         )
 
-    # Check edge cropping — top and bottom 5% rows
+    # Check edge cropping — top, bottom, left, right
     edge_rows = max(1, int(h * 0.05))
+    edge_cols = max(1, int(w * 0.05))
     top_coverage    = opaque[:edge_rows, :].sum() / (edge_rows * w)
     bottom_coverage = opaque[-edge_rows:, :].sum() / (edge_rows * w)
+    left_coverage   = opaque[:, :edge_cols].sum() / (h * edge_cols)
+    right_coverage  = opaque[:, -edge_cols:].sum() / (h * edge_cols)
 
     if top_coverage > 0.45:
         return False, (
@@ -111,13 +236,24 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
             "Please step back and make sure the full item is visible in the frame."
         )
 
+    if left_coverage > 0.50:
+        return False, (
+            "The left side of the garment appears to be cut off. "
+            "Please step back and centre the item in the frame."
+        )
+
+    if right_coverage > 0.50:
+        return False, (
+            "The right side of the garment appears to be cut off. "
+            "Please step back and centre the item in the frame."
+        )
+
     # Check if garment is centred — bounding box should be reasonably centred
     rows_with_garment = np.any(opaque, axis=1)
     if rows_with_garment.any():
         first_row = np.argmax(rows_with_garment)
         last_row  = h - 1 - np.argmax(rows_with_garment[::-1])
         garment_h = last_row - first_row
-        # If garment height is less than 30% of image height, it's too small / not front-on
         if garment_h < h * 0.30:
             return False, (
                 "The garment looks too small or distant in the photo. "
@@ -649,9 +785,9 @@ async def add_and_analyze(
     user_id: str = Depends(get_user_id),
 ):
     """
-    Lightweight endpoint for the Add Clothes flow — NO background removal.
-    Only extracts basic info: category, subcategory, colors, name.
-    The original image is kept as-is (no bg strip).
+    Endpoint for the Add Clothes flow.
+    Checks for: person in photo, multiple items, item cropping, image quality.
+    Returns visibilityOk/visibilityMessage for any blocking issue.
     """
     image_bytes = await file.read()
 
@@ -666,11 +802,36 @@ async def add_and_analyze(
             "visibilityMessage": quality["issues"][0] if quality["issues"] else "Image quality too low.",
         }
 
-    # Run bg removal only for classification shape heuristic, but don't return the stripped image
+    # 1. Check for person in the original (pre-bg-removal) image
+    person_detected, person_msg = _check_for_person(image_bytes)
+    if person_detected:
+        return {
+            "success": True,
+            "quality": quality,
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": person_msg,
+        }
+
+    # Run bg removal for shape-based checks and classification
     try:
         processed_bytes = _remove_background(image_bytes)
     except Exception:
         processed_bytes = image_bytes
+
+    # 2. Check for multiple items in the bg-removed image
+    multi_detected, multi_msg = _check_for_multiple_items(processed_bytes)
+    if multi_detected:
+        return {
+            "success": True,
+            "quality": quality,
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": multi_msg,
+        }
+
+    # 3. Check garment visibility / cropping
+    visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
 
     colors = _extract_colors(processed_bytes, n=3)
     category, sub_category = _classify_category(processed_bytes)
@@ -682,8 +843,6 @@ async def add_and_analyze(
         "subCategory": sub_category,
         "colors": colors,
     }
-
-    visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
 
     return {
         "success": True,

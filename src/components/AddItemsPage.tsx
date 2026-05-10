@@ -462,6 +462,8 @@ function SingleAddPage({
   const [detectError, setDetectError] = useState<string | null>(null);
   const [visibilityWarning, setVisibilityWarning] = useState<string | null>(null);
   const [personDetected, setPersonDetected] = useState(false);
+  const [multiItemDetected, setMultiItemDetected] = useState(false);
+  const [croppingDetected, setCroppingDetected] = useState(false);
   const [qualityIssues, setQualityIssues] = useState<string[]>([]);
 
   useEffect(() => {
@@ -491,22 +493,37 @@ function SingleAddPage({
     setDetectError(null);
     setVisibilityWarning(null);
     setPersonDetected(false);
+    setMultiItemDetected(false);
+    setCroppingDetected(false);
     setQualityIssues([]);
     try {
       const result = await analyzeImage(uri);
       const msg = result.visibilityMessage?.toLowerCase() ?? '';
-      const hasPerson = !result.visibilityOk && (
-        msg.includes('person') || msg.includes('model') || msg.includes('human') ||
-        msg.includes('face') || msg.includes('body') || msg.includes('worn')
-      );
-      if (hasPerson) {
-        setPersonDetected(true);
-        setVisibilityWarning('Photo contains a person. Please upload a photo of the clothing item on its own.');
+
+      if (!result.visibilityOk && result.visibilityMessage) {
+        const hasPerson = msg.includes('person') || msg.includes('wearing') || msg.includes('skin');
+        const hasMulti  = msg.includes('more than one') || msg.includes('multiple');
+        const hasCrop   = msg.includes('cut off') || msg.includes('cropped') || msg.includes('step back');
+
+        if (hasPerson) {
+          setPersonDetected(true);
+          setVisibilityWarning(result.visibilityMessage);
+          return;
+        }
+        if (hasMulti) {
+          setMultiItemDetected(true);
+          setVisibilityWarning(result.visibilityMessage);
+          return;
+        }
+        if (hasCrop) {
+          setCroppingDetected(true);
+          setVisibilityWarning(result.visibilityMessage);
+          return;
+        }
+        setVisibilityWarning(result.visibilityMessage);
         return;
       }
-      if (!result.visibilityOk && result.visibilityMessage) {
-        setVisibilityWarning(result.visibilityMessage);
-      }
+
       if (result.qualityIssues.length > 0) setQualityIssues(result.qualityIssues);
       const detected = result.item.category
         ? CATEGORIES.find(c => c.toLowerCase() === result.item.category!.toLowerCase())
@@ -560,6 +577,14 @@ function SingleAddPage({
       Alert.alert('Photo not allowed', 'Please upload a photo of the clothing item on its own, without a person wearing it.');
       return;
     }
+    if (multiItemDetected) {
+      Alert.alert('Multiple items detected', 'Please upload one clothing item per photo.');
+      return;
+    }
+    if (croppingDetected) {
+      Alert.alert('Item is cropped', 'Please retake the photo so the full garment is visible in the frame.');
+      return;
+    }
     setSaving(true); setSaveError(null);
     try {
       let imageUrl = imageUri;
@@ -599,7 +624,8 @@ function SingleAddPage({
     deleteClothingItem(editItem.id);
   };
 
-  const canSave = name.trim().length > 0 && category.length > 0 && !saving && !bgRemoving;
+  const canSave = name.trim().length > 0 && category.length > 0 && !saving && !bgRemoving
+    && !personDetected && !multiItemDetected && !croppingDetected;
 
   return (
     <View style={s.root}>
@@ -640,7 +666,58 @@ function SingleAddPage({
               <Text style={[s.bannerTxt, { color: '#b45309' }]}>{qualityIssues[0]}</Text>
             </View>
           )}
-          {!detecting && visibilityWarning && (
+          {!detecting && personDetected && visibilityWarning && (
+            <View style={[s.banner, s.bannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[s.bannerTxt, { color: '#ef4444', fontFamily: 'PlusJakartaSans_700Bold' }]}>
+                  Person detected in photo
+                </Text>
+                <Text style={[s.bannerTxt, { color: '#ef4444' }]}>
+                  Please upload a photo of the item on its own (laid flat or on a hanger), not while being worn.
+                </Text>
+                <TouchableOpacity onPress={handleRetakePhoto} style={s.reuploadBtn} activeOpacity={0.85}>
+                  <RefreshCw size={12} color="white" />
+                  <Text style={s.reuploadBtnTxt}>Re-upload Photo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {!detecting && multiItemDetected && visibilityWarning && (
+            <View style={[s.banner, s.bannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[s.bannerTxt, { color: '#ef4444', fontFamily: 'PlusJakartaSans_700Bold' }]}>
+                  Multiple items detected
+                </Text>
+                <Text style={[s.bannerTxt, { color: '#ef4444' }]}>
+                  Each photo should contain only one clothing item. Please upload tops and bottoms separately.
+                </Text>
+                <TouchableOpacity onPress={handleRetakePhoto} style={s.reuploadBtn} activeOpacity={0.85}>
+                  <RefreshCw size={12} color="white" />
+                  <Text style={s.reuploadBtnTxt}>Re-upload Photo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {!detecting && croppingDetected && visibilityWarning && (
+            <View style={[s.banner, s.bannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[s.bannerTxt, { color: '#ef4444', fontFamily: 'PlusJakartaSans_700Bold' }]}>
+                  Item is cropped
+                </Text>
+                <Text style={[s.bannerTxt, { color: '#ef4444' }]}>
+                  {visibilityWarning}
+                </Text>
+                <TouchableOpacity onPress={handleRetakePhoto} style={s.reuploadBtn} activeOpacity={0.85}>
+                  <RefreshCw size={12} color="white" />
+                  <Text style={s.reuploadBtnTxt}>Re-upload Photo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {!detecting && visibilityWarning && !personDetected && !multiItemDetected && !croppingDetected && (
             <View style={[s.banner, s.bannerError]}>
               <AlertCircle size={16} color="#ef4444" />
               <View style={{ flex: 1, gap: 8 }}>
