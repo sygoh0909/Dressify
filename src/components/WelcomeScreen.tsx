@@ -15,52 +15,47 @@ const { height } = Dimensions.get('window');
 
 interface Props { onGetStarted: () => void; }
 
-// ── Hanger icon (matches app icon) ───────────────────────────
-function HangerIcon({ size = 96 }: { size?: number }) {
-  const sw = size * 0.048;
+// ── App icon (shirt + AI sparkles) ───────────────────────────
+function AppIcon({ size = 96 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100">
-      {/* Hook arc — small semicircle at top */}
+      <Defs>
+        <SvgGradient id="shirtFill" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="white" stopOpacity="1" />
+          <Stop offset="1" stopColor="white" stopOpacity="0.85" />
+        </SvgGradient>
+      </Defs>
+      {/* T-shirt with smooth thick sleeves */}
       <Path
-        d="M 44.3 17.5 A 5.7 5.7 0 0 1 55.7 17.5"
+        d="M 36 16 C 34 17, 28 20, 24 24 C 20 28, 14 32, 12 34 C 11 35, 12 37, 14 37 L 22 37 C 24 37, 26 36, 27 34 L 28 32 L 28 82 C 28 84, 30 86, 32 86 L 68 86 C 70 86, 72 84, 72 82 L 72 32 L 73 34 C 74 36, 76 37, 78 37 L 86 37 C 88 37, 89 35, 88 34 C 86 32, 80 28, 76 24 C 72 20, 66 17, 64 16 C 62 23, 56 27, 50 27 C 44 27, 38 23, 36 16 Z"
+        fill="url(#shirtFill)"
+      />
+      {/* Neckline */}
+      <Path
+        d="M 36 16 C 38 23, 44 27, 50 27 C 56 27, 62 23, 64 16"
         fill="none"
         stroke="white"
-        strokeWidth={sw}
+        strokeWidth="1.5"
+        strokeOpacity="0.4"
         strokeLinecap="round"
       />
-      {/* Hook stem */}
+      {/* AI sparkle — large */}
       <Path
-        d="M 50 23.2 L 50 28.5"
-        fill="none"
-        stroke="white"
-        strokeWidth={sw}
-        strokeLinecap="round"
+        d="M 85 10 L 87 15.5 L 92.5 17.5 L 87 19.5 L 85 25 L 83 19.5 L 77.5 17.5 L 83 15.5 Z"
+        fill="white"
+        fillOpacity="0.9"
       />
-      {/* Left shoulder — straight diagonal */}
+      {/* AI sparkle — medium */}
       <Path
-        d="M 50 28.5 C 45 30.5, 15.5 62.5, 7.5 70.0"
-        fill="none"
-        stroke="white"
-        strokeWidth={sw}
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M 91 30 L 92 32.5 L 94.5 33.5 L 92 34.5 L 91 37 L 90 34.5 L 87.5 33.5 L 90 32.5 Z"
+        fill="white"
+        fillOpacity="0.7"
       />
-      {/* Right shoulder — straight diagonal */}
+      {/* AI sparkle — tiny */}
       <Path
-        d="M 50 28.5 C 55 30.5, 84.5 62.5, 92.5 70.0"
-        fill="none"
-        stroke="white"
-        strokeWidth={sw}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Bottom bar */}
-      <Path
-        d="M 7.5 70.0 L 92.5 70.0"
-        fill="none"
-        stroke="white"
-        strokeWidth={sw}
-        strokeLinecap="round"
+        d="M 78 6 L 78.8 8 L 81 8.8 L 78.8 9.6 L 78 11.5 L 77.2 9.6 L 75 8.8 L 77.2 8 Z"
+        fill="white"
+        fillOpacity="0.6"
       />
     </Svg>
   );
@@ -345,7 +340,7 @@ export function WelcomeScreen({ onGetStarted }: Props) {
           start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
           style={s.logoBox}
         >
-          <HangerIcon size={96} />
+          <AppIcon size={96} />
         </LinearGradient>
 
         {/* Title */}

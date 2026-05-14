@@ -8,14 +8,15 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
-import { addFavourite, getFavourites, getCalendarEvents } from '../services/api';
+import { addFavourite, getFavourites, getCalendarEvents, getUserPreferences } from '../services/api';
+import type { UserPreferences } from '../services/api';
 import { OUTFIT_OCCASIONS, COLORS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
 const { width, height: screenHeight } = Dimensions.get('window');
 const SWIPE_THRESHOLD = width * 0.3;
 const CARD_H = Math.min(420, screenHeight * 0.46);
-const MAX_OUTFITS = 5;
+const MAX_OUTFITS = 8;
 
 // ── Types ──────────────────────────────────────────────────────
 interface RecommendedOutfit {
@@ -74,23 +75,75 @@ const COLOR_SIMILAR: Record<string, string[]> = {
   'White':    ['Beige', 'Gray', 'Lavender'],
 };
 
-// Subcategories (exact values from wardrobe.ts SUB_CATEGORIES) excluded per occasion
+// Color harmony groups for pairing
+const NEUTRALS = new Set(['Black', 'White', 'Gray', 'Beige', 'Navy', 'Brown']);
+const COLOR_HARMONY: Record<string, string[]> = {
+  'Pink':     ['White', 'Black', 'Gray', 'Navy', 'Beige', 'Lavender', 'Blue'],
+  'Red':      ['Black', 'White', 'Navy', 'Gray', 'Beige'],
+  'Orange':   ['White', 'Beige', 'Navy', 'Brown', 'Blue'],
+  'Yellow':   ['White', 'Navy', 'Gray', 'Blue', 'Black'],
+  'Green':    ['White', 'Beige', 'Black', 'Brown', 'Navy', 'Yellow'],
+  'Blue':     ['White', 'Beige', 'Gray', 'Navy', 'Brown', 'Pink'],
+  'Navy':     ['White', 'Beige', 'Pink', 'Red', 'Yellow', 'Gray'],
+  'Purple':   ['White', 'Black', 'Gray', 'Beige', 'Pink', 'Lavender'],
+  'Lavender': ['White', 'Gray', 'Beige', 'Pink', 'Navy', 'Black'],
+  'Beige':    ['White', 'Brown', 'Navy', 'Black', 'Pink', 'Blue', 'Green'],
+  'Brown':    ['White', 'Beige', 'Black', 'Blue', 'Green', 'Navy'],
+  'Gray':     ['White', 'Black', 'Pink', 'Blue', 'Navy', 'Red'],
+  'Black':    ['White', 'Beige', 'Pink', 'Red', 'Blue', 'Lavender', 'Gray'],
+  'White':    ['Black', 'Navy', 'Blue', 'Pink', 'Beige', 'Brown', 'Gray'],
+};
+
+// Subtype formality mapping (0=very casual, 1=casual, 2=smart-casual, 3=formal, 4=dressy)
+const SUBTYPE_FORMALITY: Record<string, number> = {
+  'T-Shirt': 0, 'Tank Top': 0, 'Hoodie': 0,
+  'Sweater': 1, 'Cardigan': 1, 'Shirt': 2, 'Blouse': 3,
+  'Jeans': 1, 'Joggers': 0, 'Leggings': 0, 'Shorts': 0,
+  'Trousers': 3, 'Skirt': 2,
+  'Casual': 1, 'Midi': 2, 'Mini': 1, 'Maxi': 2, 'Cocktail': 4, 'Evening': 4,
+  'Sneakers': 0, 'Flats': 2, 'Loafers': 3, 'Heels': 4, 'Boots': 2, 'Sandals': 1,
+  'Jacket': 2, 'Blazer': 3, 'Coat': 2, 'Vest': 2, 'Parka': 1, 'Trench': 3,
+  'Backpack': 0, 'Tote': 2, 'Handbag': 3, 'Clutch': 4, 'Crossbody': 1, 'Shoulder Bag': 2,
+};
+
+// Style-to-subtype affinity — which subtypes align with each style preference
+const STYLE_SUBTYPES: Record<string, string[]> = {
+  'casual':     ['T-Shirt', 'Jeans', 'Sneakers', 'Hoodie', 'Shorts', 'Backpack', 'Crossbody', 'Sandals', 'Tank Top'],
+  'formal':     ['Blouse', 'Trousers', 'Blazer', 'Heels', 'Loafers', 'Handbag', 'Shirt', 'Coat', 'Clutch'],
+  'bohemian':   ['Maxi', 'Cardigan', 'Sandals', 'Skirt', 'Tote', 'Scarf', 'Flats'],
+  'minimalist': ['Shirt', 'Trousers', 'Flats', 'Tote', 'Coat', 'Loafers', 'Midi'],
+  'vintage':    ['Blouse', 'Skirt', 'Midi', 'Boots', 'Cardigan', 'Scarf', 'Handbag'],
+  'streetwear': ['T-Shirt', 'Hoodie', 'Sneakers', 'Joggers', 'Jacket', 'Backpack', 'Shorts'],
+  'romantic':   ['Blouse', 'Skirt', 'Midi', 'Heels', 'Flats', 'Mini', 'Maxi', 'Clutch'],
+  'sporty':     ['T-Shirt', 'Tank Top', 'Leggings', 'Joggers', 'Sneakers', 'Shorts', 'Hoodie'],
+  'edgy':       ['Jacket', 'Boots', 'Jeans', 'T-Shirt', 'Mini', 'Crossbody'],
+  'preppy':     ['Shirt', 'Blazer', 'Trousers', 'Loafers', 'Skirt', 'Cardigan', 'Tote'],
+  'glamorous':  ['Cocktail', 'Evening', 'Heels', 'Clutch', 'Mini', 'Blouse', 'Handbag'],
+  'eclectic':   ['Maxi', 'Jacket', 'Boots', 'Scarf', 'Skirt', 'Crossbody'],
+};
+
+// Color palette mapping — from preference palette IDs to actual color names
+const PALETTE_COLORS: Record<string, string[]> = {
+  'neutrals':     ['Black', 'White', 'Gray', 'Beige', 'Brown'],
+  'pastels':      ['Pink', 'Lavender', 'Beige', 'White'],
+  'jewel-tones':  ['Green', 'Purple', 'Navy', 'Blue', 'Red'],
+  'earth-tones':  ['Brown', 'Beige', 'Green', 'Orange'],
+  'monochrome':   ['Black', 'White', 'Gray'],
+  'bright':       ['Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'],
+};
+
+// Subcategories excluded per occasion
 const OCCASION_EXCLUDED_SUBCATS: Record<string, string[]> = {
-  // Formal/work: no casualwear or activewear
   'Formal':     ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
-  // Party: no activewear/lounge
   'Party':      ['Joggers', 'Leggings', 'Hoodie'],
-  // Date Night: nothing casual/sporty
   'Date Night': ['Shorts', 'Joggers', 'Leggings', 'Hoodie', 'T-Shirt', 'Tank Top'],
   'Casual':     [],
   'Workout':    [],
 };
 
-// For Workout we whitelist — only these subcategories are appropriate
 const WORKOUT_ALLOWED_SUBCATS = new Set([
   'T-Shirt', 'Tank Top', 'Hoodie', 'Shorts', 'Leggings', 'Joggers', 'Sneakers',
 ]);
-// If item has no subCategory, allow these categories for Workout
 const WORKOUT_ALLOWED_CATS = new Set(['Tops', 'Bottoms', 'Shoes', 'Bags', 'Accessories']);
 
 function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
@@ -117,6 +170,56 @@ function itemSuitsOccasion(item: ClothingItem, occasions: string[]): boolean {
   return true;
 }
 
+function getFormality(item: ClothingItem): number {
+  if (item.subCategory && SUBTYPE_FORMALITY[item.subCategory] !== undefined) {
+    return SUBTYPE_FORMALITY[item.subCategory];
+  }
+  return 2;
+}
+
+function colorHarmonyScore(colorsA: string[], colorsB: string[]): number {
+  if (!colorsA.length || !colorsB.length) return 0.5;
+  let best = 0;
+  for (const a of colorsA) {
+    for (const b of colorsB) {
+      if (a === b) { best = Math.max(best, 0.7); continue; }
+      if (NEUTRALS.has(a) || NEUTRALS.has(b)) { best = Math.max(best, 0.8); continue; }
+      const harmA = COLOR_HARMONY[a] ?? [];
+      if (harmA.includes(b)) { best = Math.max(best, 1.0); continue; }
+      const simA = COLOR_SIMILAR[a] ?? [];
+      if (simA.includes(b)) { best = Math.max(best, 0.6); continue; }
+    }
+  }
+  return best;
+}
+
+function styleAffinityScore(item: ClothingItem, userStyles: string[]): number {
+  if (!userStyles.length || !item.subCategory) return 0;
+  let score = 0;
+  for (const style of userStyles) {
+    const subs = STYLE_SUBTYPES[style] ?? [];
+    if (subs.includes(item.subCategory)) score += 1;
+  }
+  return Math.min(score / Math.max(userStyles.length, 1), 1);
+}
+
+function paletteAffinityScore(item: ClothingItem, userColorPalettes: string[]): number {
+  if (!userColorPalettes.length || !item.colors?.length) return 0;
+  const preferred = userColorPalettes.flatMap(p => PALETTE_COLORS[p] ?? []);
+  if (!preferred.length) return 0;
+  const matching = item.colors.filter(c => preferred.includes(c)).length;
+  return Math.min(matching / item.colors.length, 1);
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 interface BuildResult {
   outfits: ClothingItem[][];
   noColorMatch: boolean;
@@ -128,16 +231,16 @@ function buildOutfits(
   items: ClothingItem[],
   occasions: string[] = [],
   colors: string[] = [],
+  userPrefs: UserPreferences = { styles: [], colors: [] },
   maxOutfits = MAX_OUTFITS,
 ): BuildResult {
-  // ── Garment-type filter (hard rules, independent of user tags) ──
+  // ── Garment-type filter (hard rules) ──
   const garmentFiltered = occasions.length
     ? items.filter(i => itemSuitsOccasion(i, occasions))
     : items;
-  // Fall back to full wardrobe if rules eliminate too many items
   const afterGarment = garmentFiltered.length >= 2 ? garmentFiltered : items;
 
-  // ── Occasion tag filter ──────────────────────────────────────────
+  // ── Occasion tag filter ──
   const occasionFiltered = occasions.length
     ? afterGarment.filter(i => itemMatchesOccasion(i, occasions))
     : afterGarment;
@@ -145,7 +248,7 @@ function buildOutfits(
     occasionFiltered.filter(i => i.occasions?.length).length === 0;
   const pool = occasionFiltered.length >= 2 ? occasionFiltered : afterGarment;
 
-  // ── Colour filter ───────────────────────────────────────────────
+  // ── Colour filter ──
   let colorPool = pool;
   let noColorMatch = false;
   let suggestedColors: string[] = [];
@@ -157,62 +260,163 @@ function buildOutfits(
       const similar = colors.flatMap(c => COLOR_SIMILAR[c] ?? []);
       const inWardrobe = new Set(pool.flatMap(i => i.colors ?? []));
       suggestedColors = [...new Set(similar.filter(c => inWardrobe.has(c)))].slice(0, 4);
-      // Don't filter — use occasion pool so we still show something
     } else {
       colorPool = strict;
     }
   }
 
-  // ── Sort buckets — colour matches first ─────────────────────────
-  const sortBucket = (arr: ClothingItem[]) => {
-    const withScore = arr.map(i => ({
-      i,
-      score: colors.length ? (i.colors?.filter(c => colors.includes(c)).length ?? 0) : 0,
-    }));
-    withScore.sort((a, b) => b.score - a.score || Math.random() - 0.5);
-    return withScore.map(x => x.i);
-  };
-
+  // ── Bucket items by slot ──
   const buckets: Record<string, ClothingItem[]> = {};
   for (const item of colorPool) {
     const slot = CAT_SLOT[item.category] ?? 'other';
     (buckets[slot] ??= []).push(item);
   }
 
-  const tops    = sortBucket(buckets.top      ?? []);
-  const bottoms = sortBucket(buckets.bottom   ?? []);
-  const dresses = sortBucket(buckets.full     ?? []);
-  const shoes   = sortBucket(buckets.shoes    ?? []);
-  const bags    = sortBucket(buckets.bag      ?? []);
+  const tops      = buckets.top      ?? [];
+  const bottoms   = buckets.bottom   ?? [];
+  const dresses   = buckets.full     ?? [];
+  const shoes     = buckets.shoes    ?? [];
+  const bags      = buckets.bag      ?? [];
+  const outerwear = buckets.outerwear ?? [];
+  const accessories = buckets.acc    ?? [];
 
-  const results: ClothingItem[][] = [];
+  // ── Score and rank outfit combinations ──
+  interface ScoredOutfit { pieces: ClothingItem[]; score: number; }
+  const candidates: ScoredOutfit[] = [];
   const used = new Set<string>();
 
-  const add = (pieces: ClothingItem[]) => {
-    const key = pieces.map(p => p.id).sort().join(',');
-    if (used.has(key) || pieces.length === 0) return;
-    used.add(key);
-    results.push(pieces);
+  const scoreOutfit = (pieces: ClothingItem[]): number => {
+    let score = 0;
+
+    // Color harmony between top and bottom (most important pairing)
+    const mainPieces = pieces.filter(p => ['Tops', 'Bottoms', 'Dresses'].includes(p.category));
+    if (mainPieces.length >= 2) {
+      const harmonies: number[] = [];
+      for (let i = 0; i < mainPieces.length; i++) {
+        for (let j = i + 1; j < mainPieces.length; j++) {
+          harmonies.push(colorHarmonyScore(mainPieces[i].colors ?? [], mainPieces[j].colors ?? []));
+        }
+      }
+      score += (harmonies.reduce((a, b) => a + b, 0) / harmonies.length) * 30;
+    } else if (mainPieces.length === 1) {
+      score += 15;
+    }
+
+    // Color harmony with shoes
+    if (shoes.length && mainPieces.length) {
+      const shoeItem = pieces.find(p => p.category === 'Shoes');
+      if (shoeItem) {
+        const shoeHarmony = mainPieces.map(p =>
+          colorHarmonyScore(p.colors ?? [], shoeItem.colors ?? [])
+        );
+        score += (shoeHarmony.reduce((a, b) => a + b, 0) / shoeHarmony.length) * 10;
+      }
+    }
+
+    // Formality coherence — penalize large mismatches
+    const formalities = pieces.map(getFormality);
+    if (formalities.length >= 2) {
+      const maxF = Math.max(...formalities);
+      const minF = Math.min(...formalities);
+      const diff = maxF - minF;
+      score += Math.max(0, 20 - diff * 8);
+    }
+
+    // User style preference affinity
+    if (userPrefs.styles.length) {
+      const affinities = pieces.map(p => styleAffinityScore(p, userPrefs.styles));
+      score += (affinities.reduce((a, b) => a + b, 0) / affinities.length) * 20;
+    }
+
+    // User color palette affinity
+    if (userPrefs.colors.length) {
+      const palAffinities = pieces.map(p => paletteAffinityScore(p, userPrefs.colors));
+      score += (palAffinities.reduce((a, b) => a + b, 0) / palAffinities.length) * 15;
+    }
+
+    // Filter color match bonus
+    if (colors.length) {
+      const matching = pieces.filter(p => p.colors?.some(c => colors.includes(c)));
+      score += (matching.length / pieces.length) * 10;
+    }
+
+    // Variety bonus — prefer different subtypes
+    const subtypes = new Set(pieces.map(p => p.subCategory).filter(Boolean));
+    score += subtypes.size * 2;
+
+    return score;
   };
 
-  for (const d of dresses) {
-    if (results.length >= maxOutfits) break;
-    const pieces: ClothingItem[] = [d];
-    if (shoes[0]) pieces.push(shoes[0]);
-    if (bags[0])  pieces.push(bags[0]);
-    add(pieces);
-  }
-  for (const t of tops) {
-    for (const b of bottoms) {
-      if (results.length >= maxOutfits) break;
-      const pieces: ClothingItem[] = [t, b];
-      if (shoes[0]) pieces.push(shoes[0]);
-      if (bags[0])  pieces.push(bags[0]);
-      add(pieces);
+  const tryAdd = (pieces: ClothingItem[]) => {
+    if (pieces.length === 0) return;
+    const key = pieces.map(p => p.id).sort().join(',');
+    if (used.has(key)) return;
+    used.add(key);
+    candidates.push({ pieces, score: scoreOutfit(pieces) });
+  };
+
+  // Generate dress-based outfits
+  for (const d of shuffle(dresses)) {
+    const shoeOptions = shuffle(shoes).slice(0, 3);
+    const bagOption = bags[0];
+    for (const shoe of shoeOptions.length ? shoeOptions : [null]) {
+      const pieces: ClothingItem[] = [d];
+      if (shoe) pieces.push(shoe);
+      if (bagOption) pieces.push(bagOption);
+      if (outerwear.length && Math.random() > 0.6) pieces.push(outerwear[0]);
+      tryAdd(pieces);
     }
-    if (results.length >= maxOutfits) break;
+    if (!shoeOptions.length) {
+      const pieces: ClothingItem[] = [d];
+      if (bagOption) pieces.push(bagOption);
+      tryAdd(pieces);
+    }
   }
-  if (results.length === 0 && items.length > 0) add(items.slice(0, 3));
+
+  // Generate top+bottom combos with variety in shoes
+  for (const t of shuffle(tops)) {
+    for (const b of shuffle(bottoms)) {
+      const shoeOptions = shuffle(shoes).slice(0, 2);
+      for (const shoe of shoeOptions.length ? shoeOptions : [null]) {
+        const pieces: ClothingItem[] = [t, b];
+        if (shoe) pieces.push(shoe);
+        if (bags.length) pieces.push(bags[Math.floor(Math.random() * bags.length)]);
+        if (outerwear.length && Math.random() > 0.7) {
+          pieces.push(outerwear[Math.floor(Math.random() * outerwear.length)]);
+        }
+        if (accessories.length && Math.random() > 0.7) {
+          pieces.push(accessories[Math.floor(Math.random() * accessories.length)]);
+        }
+        tryAdd(pieces);
+      }
+      if (!shoeOptions.length) {
+        const pieces: ClothingItem[] = [t, b];
+        if (bags.length) pieces.push(bags[0]);
+        tryAdd(pieces);
+      }
+    }
+  }
+
+  // Sort by score (best first) and take top N, but ensure variety
+  candidates.sort((a, b) => b.score - a.score);
+
+  // Ensure we don't repeat the same top or bottom too often
+  const results: ClothingItem[][] = [];
+  const topCount: Record<string, number> = {};
+  const bottomCount: Record<string, number> = {};
+
+  for (const c of candidates) {
+    if (results.length >= maxOutfits) break;
+    const topId = c.pieces.find(p => p.category === 'Tops' || p.category === 'Dresses')?.id;
+    const botId = c.pieces.find(p => p.category === 'Bottoms')?.id;
+    if (topId && (topCount[topId] ?? 0) >= 2) continue;
+    if (botId && (bottomCount[botId] ?? 0) >= 2) continue;
+    results.push(c.pieces);
+    if (topId) topCount[topId] = (topCount[topId] ?? 0) + 1;
+    if (botId) bottomCount[botId] = (bottomCount[botId] ?? 0) + 1;
+  }
+
+  if (results.length === 0 && items.length > 0) results.push(items.slice(0, 3));
   return { outfits: results.slice(0, maxOutfits), noColorMatch, suggestedColors, noOccasionMatch };
 }
 
@@ -414,9 +618,11 @@ export function OutfitRecommendationsSwipe({
   const [liked, setLiked]           = useState<RecommendedOutfit[]>(persistedLiked);
   const [selOccasions, setSelOccasions] = useState<string[]>([]);
   const [selColors, setSelColors]   = useState<string[]>([]);
+  const [selStyles, setSelStyles]   = useState<string[]>([]);
   const [queue, setQueue]           = useState<RecommendedOutfit[]>(persistedQueue);
   const [loadError, setLoadError]   = useState<string | null>(null);
   const [filterWarning, setFilterWarning] = useState<{ type: 'color' | 'occasion'; suggested: string[] } | null>(null);
+  const [userPrefs, setUserPrefs]   = useState<UserPreferences>({ styles: [], colors: [] });
 
   // Date picker for "Save to Calendar"
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -433,6 +639,10 @@ export function OutfitRecommendationsSwipe({
     }).catch(() => {});
     getCalendarEvents().then((events: any[]) => {
       savedCalEvents.current = events.map(e => ({ date: e.date, itemIds: (e.itemIds ?? []) as string[] }));
+    }).catch(() => {});
+    getUserPreferences().then(prefs => {
+      setUserPrefs(prefs);
+      if (prefs.styles.length) setSelStyles(prefs.styles);
     }).catch(() => {});
   }, []);
 
@@ -517,7 +727,11 @@ export function OutfitRecommendationsSwipe({
   const handleStart = () => {
     setLoadError(null);
     setFilterWarning(null);
-    const result = buildOutfits(clothingItems, selOccasions, selColors);
+    const effectivePrefs: UserPreferences = {
+      styles: selStyles.length ? selStyles : userPrefs.styles,
+      colors: userPrefs.colors,
+    };
+    const result = buildOutfits(clothingItems, selOccasions, selColors, effectivePrefs);
     if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
     if (result.noColorMatch) {
       setFilterWarning({ type: 'color', suggested: result.suggestedColors });
@@ -640,7 +854,7 @@ export function OutfitRecommendationsSwipe({
               <TouchableOpacity
                 onPress={() => {
                   setFilterWarning(null);
-                  const result = buildOutfits(clothingItems, [], []);
+                  const result = buildOutfits(clothingItems, [], [], userPrefs);
                   const occasion = selOccasions[0] ?? 'Casual';
                   const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
                   startQueue(result.outfits.map((pieces, i) => ({
@@ -668,6 +882,21 @@ export function OutfitRecommendationsSwipe({
                   {active
                     ? <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{o}</Text></LinearGradient>
                     : <View style={s.chip}><Text style={s.chipTxt}>{o}</Text></View>}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Style (optional)</Text>
+          <View style={s.chipRow}>
+            {(['casual', 'formal', 'bohemian', 'minimalist', 'streetwear', 'romantic', 'sporty', 'edgy', 'preppy', 'glamorous'] as const).map(st => {
+              const active = selStyles.includes(st);
+              const label = st.charAt(0).toUpperCase() + st.slice(1);
+              return (
+                <TouchableOpacity key={st} onPress={() => toggle(selStyles, setSelStyles, st)} activeOpacity={0.8}>
+                  {active
+                    ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{label}</Text></LinearGradient>
+                    : <View style={s.chip}><Text style={s.chipTxt}>{label}</Text></View>}
                 </TouchableOpacity>
               );
             })}
@@ -715,7 +944,7 @@ export function OutfitRecommendationsSwipe({
               </LinearGradient>
             </TouchableOpacity>
             {hasEnoughItems && (
-              <TouchableOpacity onPress={() => { setSelOccasions([]); setSelColors([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
+              <TouchableOpacity onPress={() => { setSelOccasions([]); setSelColors([]); setSelStyles([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
                 <Text style={s.skipBtnTxt}>Surprise Me</Text>
               </TouchableOpacity>
             )}

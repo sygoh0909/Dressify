@@ -12,8 +12,9 @@ import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
 import {
   deleteSavedOutfit, deleteFavourite,
+  getUserPreferences, saveUserPreferences,
 } from '../services/api';
-import type { SavedOutfit } from '../services/api';
+import type { SavedOutfit, UserPreferences } from '../services/api';
 
 interface ProfilePageProps {
   onNavigate: (page: string) => void;
@@ -56,6 +57,10 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const [feedbackCategory, setFeedbackCategory] = useState<'general' | 'bug' | 'feature'>('general');
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [showStylePrefs, setShowStylePrefs] = useState(false);
+  const [prefStyles, setPrefStyles] = useState<string[]>([]);
+  const [prefColors, setPrefColors] = useState<string[]>([]);
+  const [savingPrefs, setSavingPrefs] = useState(false);
 
   const faqs = [
     {
@@ -64,7 +69,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     },
     {
       q: 'How does outfit recommendation work?',
-      a: 'Dressify analyses your wardrobe items and the occasion & colour filters you select to suggest complete outfits. The more items you add, the better and more varied the recommendations become.',
+      a: 'Dressify matches tops with bottoms (or dresses with accessories), considers colour harmony between pieces, formality level of each item, and your saved style preferences. Use the occasion, style, and colour filters on the Outfits page for more tailored results.',
     },
     {
       q: 'Can I delete items from my wardrobe?',
@@ -84,7 +89,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     },
     {
       q: 'How do I update my style preferences?',
-      a: 'On the Home page, tap "Style Preferences" or go through the onboarding flow again. You can update your favourite styles, colours, and occasions at any time to get better recommendations.',
+      a: 'Go to Profile > Preferences > Style Preferences. You can update your favourite styles and colour palettes at any time — they\'ll be used to personalise your outfit recommendations.',
     },
     {
       q: 'Is my wardrobe data private?',
@@ -113,6 +118,52 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     const pic = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? '';
     if (pic) setProfilePicUri(pic);
   }, []);
+
+  useEffect(() => {
+    getUserPreferences().then(prefs => {
+      setPrefStyles(prefs.styles);
+      setPrefColors(prefs.colors);
+    }).catch(() => {});
+  }, []);
+
+  const styleOptions = [
+    { id: 'casual', name: 'Casual', emoji: '👕' },
+    { id: 'formal', name: 'Formal', emoji: '👔' },
+    { id: 'bohemian', name: 'Bohemian', emoji: '🌸' },
+    { id: 'minimalist', name: 'Minimalist', emoji: '⚪' },
+    { id: 'vintage', name: 'Vintage', emoji: '🕰️' },
+    { id: 'streetwear', name: 'Streetwear', emoji: '🎨' },
+    { id: 'romantic', name: 'Romantic', emoji: '💐' },
+    { id: 'sporty', name: 'Sporty', emoji: '⚡' },
+    { id: 'edgy', name: 'Edgy', emoji: '🖤' },
+    { id: 'preppy', name: 'Preppy', emoji: '🎀' },
+    { id: 'glamorous', name: 'Glamorous', emoji: '✨' },
+    { id: 'eclectic', name: 'Eclectic', emoji: '🌈' },
+  ];
+
+  const colorPaletteOptions = [
+    { id: 'neutrals', name: 'Neutrals', colors: ['#f5f5dc', '#d2b48c', '#8b7355', '#2f2f2f'] },
+    { id: 'pastels', name: 'Pastels', colors: ['#ffd1dc', '#b4e7ce', '#c7ceea', '#ffe4b5'] },
+    { id: 'jewel-tones', name: 'Jewel Tones', colors: ['#50c878', '#702963', '#0f52ba', '#e0115f'] },
+    { id: 'earth-tones', name: 'Earth Tones', colors: ['#8b4513', '#cd853f', '#556b2f', '#a0522d'] },
+    { id: 'monochrome', name: 'Monochrome', colors: ['#000000', '#ffffff', '#808080', '#d3d3d3'] },
+    { id: 'bright', name: 'Bright & Bold', colors: ['#ff1493', '#ffa500', '#00ff00', '#00bfff'] },
+  ];
+
+  const togglePrefStyle = (id: string) =>
+    setPrefStyles(p => p.includes(id) ? p.filter(s => s !== id) : [...p, id]);
+
+  const togglePrefColor = (id: string) =>
+    setPrefColors(p => p.includes(id) ? p.filter(c => c !== id) : [...p, id]);
+
+  const handleSavePrefs = async () => {
+    setSavingPrefs(true);
+    try {
+      await saveUserPreferences({ styles: prefStyles, colors: prefColors });
+    } catch {}
+    setSavingPrefs(false);
+    setShowStylePrefs(false);
+  };
 
   // Display name: override from edit, then Google metadata, then email prefix
   const baseDisplayName = user?.user_metadata?.full_name
@@ -282,7 +333,14 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
           <View style={s.settingsGroup}>
             <Text style={s.groupTitle}>Preferences</Text>
             <View style={s.groupCard}>
-              <View style={s.settingsRow}>
+              <TouchableOpacity style={s.settingsRow} onPress={() => setShowStylePrefs(true)} activeOpacity={0.7}>
+                <View style={s.settingsLeft}>
+                  <View style={s.settingsIconWrap}><Sparkles size={18} color="#6b7280" /></View>
+                  <Text style={s.settingsLabel}>Style Preferences</Text>
+                </View>
+                <Text style={s.chevron}>›</Text>
+              </TouchableOpacity>
+              <View style={[s.settingsRow, s.settingsBorder]}>
                 <View style={s.settingsLeft}>
                   <View style={s.settingsIconWrap}><Bell size={18} color="#6b7280" /></View>
                   <Text style={s.settingsLabel}>Notifications</Text>
@@ -681,6 +739,86 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
           </Pressable>
         </Modal>
 
+        {/* Style Preferences modal */}
+        <Modal visible={showStylePrefs} transparent animationType="slide" statusBarTranslucent>
+          <Pressable style={s.overlay} onPress={() => setShowStylePrefs(false)}>
+            <Pressable style={[s.sheet, { maxHeight: '90%' }]} onPress={() => {}}>
+              <View style={s.sheetHandle} />
+              <View style={s.sheetHeaderRow}>
+                <Text style={s.sheetTitle}>Style Preferences</Text>
+                <TouchableOpacity onPress={() => setShowStylePrefs(false)} style={s.sheetClose} hitSlop={8}>
+                  <X size={22} color="#374151" />
+                </TouchableOpacity>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 500 }}>
+                <Text style={[s.prefSectionLabel, { marginTop: 4 }]}>Your Styles</Text>
+                <Text style={s.prefSectionSub}>Select styles that match your vibe</Text>
+                <View style={s.prefChipGrid}>
+                  {styleOptions.map(opt => {
+                    const active = prefStyles.includes(opt.id);
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        onPress={() => togglePrefStyle(opt.id)}
+                        activeOpacity={0.8}
+                        style={[s.prefChip, active && s.prefChipActive]}
+                      >
+                        <Text style={s.prefChipEmoji}>{opt.emoji}</Text>
+                        <Text style={[s.prefChipTxt, active && s.prefChipTxtActive]}>{opt.name}</Text>
+                        {active && <Check size={14} color="#f8c0c8" strokeWidth={3} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[s.prefSectionLabel, { marginTop: 24 }]}>Colour Palettes</Text>
+                <Text style={s.prefSectionSub}>Pick your favourite colour families</Text>
+                <View style={s.prefPaletteGrid}>
+                  {colorPaletteOptions.map(opt => {
+                    const active = prefColors.includes(opt.id);
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        onPress={() => togglePrefColor(opt.id)}
+                        activeOpacity={0.8}
+                        style={[s.prefPaletteCard, active && s.prefPaletteCardActive]}
+                      >
+                        <View style={s.prefSwatchRow}>
+                          {opt.colors.map((c, i) => (
+                            <View key={i} style={[s.prefSwatch, { backgroundColor: c, borderWidth: c === '#ffffff' ? 1 : 0, borderColor: '#e5e7eb' }]} />
+                          ))}
+                        </View>
+                        <Text style={[s.prefPaletteName, active && { color: '#5c474a', fontFamily: 'PlusJakartaSans_700Bold' }]}>{opt.name}</Text>
+                        {active && (
+                          <View style={s.prefPaletteCheck}>
+                            <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={s.prefPaletteCheckInner}>
+                              <Check size={10} color="white" strokeWidth={3} />
+                            </LinearGradient>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <View style={{ height: 16 }} />
+              </ScrollView>
+
+              <TouchableOpacity onPress={handleSavePrefs} disabled={savingPrefs} activeOpacity={0.85} style={{ marginTop: 12 }}>
+                <LinearGradient
+                  colors={['#f8c0c8', '#a8d8ea']}
+                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                  style={s.saveProfileBtn}
+                >
+                  <Check size={18} color="white" strokeWidth={3} />
+                  <Text style={s.saveProfileBtnTxt}>
+                    {savingPrefs ? 'Saving…' : 'Save Preferences'}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
       </SafeAreaView>
     </View>
   );
@@ -848,4 +986,27 @@ const s = StyleSheet.create({
     borderRadius: 100, backgroundColor: '#f8c0c8',
   },
   feedbackDoneTxt: { fontSize: 15, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  prefSectionLabel: { fontSize: 16, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151', marginBottom: 4 },
+  prefSectionSub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 14 },
+  prefChipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  prefChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 100,
+    backgroundColor: '#f3f4f6', borderWidth: 1.5, borderColor: 'transparent',
+  },
+  prefChipActive: { backgroundColor: '#fff0f4', borderColor: '#f8c0c8' },
+  prefChipEmoji: { fontSize: 16 },
+  prefChipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  prefChipTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: '#5c474a' },
+  prefPaletteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  prefPaletteCard: {
+    width: '47%', padding: 12, borderRadius: 14, backgroundColor: '#f9fafb',
+    borderWidth: 1.5, borderColor: 'transparent',
+  } as any,
+  prefPaletteCardActive: { borderColor: '#f8c0c8', backgroundColor: '#fff8fa' },
+  prefSwatchRow: { flexDirection: 'row', gap: 5, marginBottom: 8 },
+  prefSwatch: { width: 20, height: 20, borderRadius: 10 },
+  prefPaletteName: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280' },
+  prefPaletteCheck: { position: 'absolute', top: 8, right: 8 },
+  prefPaletteCheckInner: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 });

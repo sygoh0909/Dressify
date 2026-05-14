@@ -250,7 +250,17 @@ export const deleteCalendarEvent = (id: string) =>
   apiFetch<{ success: boolean }>(`calendar/${id}`, { method: 'DELETE' });
 
 // ── Preferences ───────────────────────────────────────────────────
-export const saveUserPreferences = (prefs: { styles: string[]; colors: string[] }) =>
+export interface UserPreferences {
+  styles: string[];
+  colors: string[];
+}
+
+export const saveUserPreferences = (prefs: UserPreferences) =>
   apiFetch<{ success: boolean }>('user/preferences', {
     method: 'POST', body: JSON.stringify(prefs),
   });
+
+export const getUserPreferences = (): Promise<UserPreferences> =>
+  apiFetch<{ success: boolean; preferences: UserPreferences }>('user/preferences')
+    .then(r => r.preferences ?? { styles: [], colors: [] })
+    .catch(() => ({ styles: [], colors: [] }));
