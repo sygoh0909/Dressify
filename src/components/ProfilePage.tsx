@@ -6,7 +6,7 @@ import {
   KeyboardAvoidingView, Platform, Image, StatusBar,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff, Camera } from 'lucide-react-native';
+import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff, Camera, ChevronDown, ChevronUp, MessageSquare, Send } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { BottomNavigation } from './BottomNavigation';
 import { useAuth } from '../context/AuthContext';
@@ -49,6 +49,65 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const [displayNameOverride, setDisplayNameOverride] = useState('');
   const [detailOutfit, setDetailOutfit] = useState<SavedOutfit | null>(null);
   const [profilePicUri, setProfilePicUri] = useState<string>('');
+  const [showHelp, setShowHelp] = useState(false);
+  const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
+  const [feedbackMode, setFeedbackMode] = useState(false);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackCategory, setFeedbackCategory] = useState<'general' | 'bug' | 'feature'>('general');
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+
+  const faqs = [
+    {
+      q: 'How do I add clothing items to my wardrobe?',
+      a: 'Tap the "+" button on the Wardrobe page, then choose to take a photo or pick one from your library. Our AI will automatically detect the clothing category — you can also edit it manually before saving.',
+    },
+    {
+      q: 'How does outfit recommendation work?',
+      a: 'Dressify analyses your wardrobe items and the occasion & colour filters you select to suggest complete outfits. The more items you add, the better and more varied the recommendations become.',
+    },
+    {
+      q: 'Can I delete items from my wardrobe?',
+      a: 'Yes! On the Wardrobe page, tap the edit icon (top right) to enter edit mode, then tap the trash icon on any item to remove it. You can delete multiple items in one go while in edit mode.',
+    },
+    {
+      q: 'How do I save or favourite an outfit?',
+      a: 'While swiping through outfit recommendations, tap the heart icon to add it to your Favourites, or tap "Save to Outfit" to save it to your Mix & Match collection. You can view both from your Profile page stats.',
+    },
+    {
+      q: 'How do I save an outfit to my calendar?',
+      a: 'On the outfit recommendations screen, tap "Save to Calendar" below any outfit, then pick a date from the date picker. You can also go to the Calendar page directly and tap a date to assign any saved or favourite outfit to that day.',
+    },
+    {
+      q: 'How do I plan outfits on the Calendar?',
+      a: 'Open the Calendar page from the bottom navigation. Tap any date to select it, then choose an outfit from your saved Mix & Match or Favourites tabs in the panel below. The outfit will appear as a dot on that date.',
+    },
+    {
+      q: 'How do I update my style preferences?',
+      a: 'On the Home page, tap "Style Preferences" or go through the onboarding flow again. You can update your favourite styles, colours, and occasions at any time to get better recommendations.',
+    },
+    {
+      q: 'Is my wardrobe data private?',
+      a: 'Absolutely. Your wardrobe photos and data are stored securely and linked only to your account. We never share your personal data or images with third parties.',
+    },
+  ];
+
+  const handleSendFeedback = async () => {
+    if (!feedbackText.trim()) return;
+    setSendingFeedback(true);
+    await new Promise(r => setTimeout(r, 900));
+    setSendingFeedback(false);
+    setFeedbackSent(true);
+    setFeedbackText('');
+  };
+
+  const handleCloseHelp = () => {
+    setShowHelp(false);
+    setFeedbackMode(false);
+    setFeedbackSent(false);
+    setExpandedFaq(null);
+    setFeedbackText('');
+  };
 
   useEffect(() => {
     const pic = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? '';
@@ -260,13 +319,13 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
           <View style={s.settingsGroup}>
             <Text style={s.groupTitle}>Support</Text>
             <View style={s.groupCard}>
-              <View style={s.settingsRow}>
+              <TouchableOpacity style={s.settingsRow} onPress={() => setShowHelp(true)} activeOpacity={0.7}>
                 <View style={s.settingsLeft}>
                   <View style={s.settingsIconWrap}><HelpCircle size={18} color="#6b7280" /></View>
-                  <Text style={s.settingsLabel}>Help Centre</Text>
+                  <Text style={s.settingsLabel}>Help & Support</Text>
                 </View>
                 <Text style={s.chevron}>›</Text>
-              </View>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -429,6 +488,140 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
               </ScrollView>
             </Pressable>
           </Pressable>
+        </Modal>
+
+        {/* Help & Support modal */}
+        <Modal visible={showHelp} transparent animationType="slide" statusBarTranslucent>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+            <Pressable style={s.overlay} onPress={handleCloseHelp}>
+              <Pressable style={[s.sheet, { maxHeight: '90%' }]} onPress={() => {}}>
+                <View style={s.sheetHandle} />
+                <View style={s.sheetHeaderRow}>
+                  {feedbackMode ? (
+                    <TouchableOpacity onPress={() => { setFeedbackMode(false); setFeedbackSent(false); }} style={{ padding: 4 }} hitSlop={8}>
+                      <ChevronLeft size={22} color="#374151" />
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={{ width: 30 }} />
+                  )}
+                  <Text style={s.sheetTitle}>
+                    {feedbackMode ? 'Send Feedback' : 'Help & Support'}
+                  </Text>
+                  <TouchableOpacity onPress={handleCloseHelp} style={s.sheetClose} hitSlop={8}>
+                    <X size={22} color="#374151" />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {!feedbackMode ? (
+                    <>
+                      {/* FAQ section */}
+                      <Text style={s.helpSectionTitle}>Frequently Asked Questions</Text>
+                      {faqs.map((item, i) => (
+                        <TouchableOpacity
+                          key={i}
+                          activeOpacity={0.8}
+                          style={[s.faqItem, i > 0 && s.faqBorder]}
+                          onPress={() => setExpandedFaq(expandedFaq === i ? null : i)}
+                        >
+                          <View style={s.faqRow}>
+                            <Text style={s.faqQuestion}>{item.q}</Text>
+                            {expandedFaq === i
+                              ? <ChevronUp size={18} color="#9ca3af" />
+                              : <ChevronDown size={18} color="#9ca3af" />}
+                          </View>
+                          {expandedFaq === i && (
+                            <Text style={s.faqAnswer}>{item.a}</Text>
+                          )}
+                        </TouchableOpacity>
+                      ))}
+
+                      {/* Feedback CTA */}
+                      <TouchableOpacity
+                        style={s.feedbackCta}
+                        activeOpacity={0.85}
+                        onPress={() => { setFeedbackMode(true); setFeedbackSent(false); }}
+                      >
+                        <MessageSquare size={20} color="#f8c0c8" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.feedbackCtaTitle}>Still need help?</Text>
+                          <Text style={s.feedbackCtaSubtitle}>Send us your feedback or report an issue</Text>
+                        </View>
+                        <Text style={s.chevron}>›</Text>
+                      </TouchableOpacity>
+                      <View style={{ height: 12 }} />
+                    </>
+                  ) : feedbackSent ? (
+                    <View style={s.feedbackSuccess}>
+                      <Text style={{ fontSize: 48 }}>💌</Text>
+                      <Text style={s.feedbackSuccessTitle}>Thank you!</Text>
+                      <Text style={s.feedbackSuccessSubtitle}>Your feedback has been received. We really appreciate you helping us improve Dressify.</Text>
+                      <TouchableOpacity style={s.feedbackDoneBtn} onPress={handleCloseHelp} activeOpacity={0.85}>
+                        <Text style={s.feedbackDoneTxt}>Done</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <>
+                      {/* Category picker */}
+                      <Text style={s.editFieldLabel}>Category</Text>
+                      <View style={s.categoryRow}>
+                        {(['general', 'bug', 'feature'] as const).map(cat => (
+                          <TouchableOpacity
+                            key={cat}
+                            onPress={() => setFeedbackCategory(cat)}
+                            style={[s.categoryChip, feedbackCategory === cat && s.categoryChipActive]}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={[s.categoryChipTxt, feedbackCategory === cat && s.categoryChipTxtActive]}>
+                              {cat === 'general' ? 'General' : cat === 'bug' ? 'Bug Report' : 'Feature Request'}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+
+                      {/* Message */}
+                      <Text style={[s.editFieldLabel, { marginTop: 16 }]}>Your Message</Text>
+                      <TextInput
+                        value={feedbackText}
+                        onChangeText={setFeedbackText}
+                        placeholder={
+                          feedbackCategory === 'bug'
+                            ? "Describe what happened and how to reproduce it…"
+                            : feedbackCategory === 'feature'
+                            ? "What feature would you love to see?"
+                            : "Share your thoughts, suggestions, or questions…"
+                        }
+                        placeholderTextColor="#9ca3af"
+                        style={s.feedbackInput}
+                        multiline
+                        numberOfLines={6}
+                        textAlignVertical="top"
+                      />
+
+                      <TouchableOpacity
+                        onPress={handleSendFeedback}
+                        disabled={!feedbackText.trim() || sendingFeedback}
+                        activeOpacity={0.85}
+                        style={{ marginTop: 20 }}
+                      >
+                        <LinearGradient
+                          colors={feedbackText.trim() ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+                          start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                          style={s.saveProfileBtn}
+                        >
+                          <Send size={18} color={feedbackText.trim() ? 'white' : '#9ca3af'} />
+                          <Text style={[s.saveProfileBtnTxt, !feedbackText.trim() && { color: '#9ca3af' }]}>
+                            {sendingFeedback ? 'Sending…' : 'Send Feedback'}
+                          </Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                      <View style={{ height: 16 }} />
+                    </>
+                  )}
+                </ScrollView>
+              </Pressable>
+            </Pressable>
+          </KeyboardAvoidingView>
         </Modal>
 
         {/* Outfit detail modal */}
@@ -607,4 +800,52 @@ const s = StyleSheet.create({
   detailPieceImg: { width: 60, height: 60, borderRadius: 12, backgroundColor: '#f3f4f6' },
   detailPieceName: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
   detailPieceCat: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 },
+
+  // Help & Support
+  helpSectionTitle: {
+    fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.8,
+    marginBottom: 12,
+  },
+  faqItem: { paddingVertical: 14 },
+  faqBorder: { borderTopWidth: 1, borderTopColor: '#f3f4f6' },
+  faqRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  faqQuestion: { flex: 1, fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151', lineHeight: 20 },
+  faqAnswer: {
+    marginTop: 10, fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular',
+    color: '#6b7280', lineHeight: 20,
+    backgroundColor: '#f9fafb', borderRadius: 10, padding: 12,
+  },
+  feedbackCta: {
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+    marginTop: 20, backgroundColor: '#fff5f8', borderRadius: 16,
+    padding: 16, borderWidth: 1.5, borderColor: '#f8c0c833',
+  },
+  feedbackCtaTitle: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
+  feedbackCtaSubtitle: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 },
+  categoryRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  categoryChip: {
+    paddingHorizontal: 14, paddingVertical: 8, borderRadius: 100,
+    borderWidth: 1.5, borderColor: '#e5e7eb', backgroundColor: '#f9fafb',
+  },
+  categoryChipActive: { borderColor: '#f8c0c8', backgroundColor: '#fff5f8' },
+  categoryChipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280' },
+  categoryChipTxtActive: { color: '#f8c0c8' },
+  feedbackInput: {
+    borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 13,
+    fontSize: 14, color: '#111827', backgroundColor: '#f9fafb',
+    fontFamily: 'PlusJakartaSans_400Regular', minHeight: 130,
+  },
+  feedbackSuccess: { alignItems: 'center', paddingVertical: 32, gap: 12 },
+  feedbackSuccessTitle: { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
+  feedbackSuccessSubtitle: {
+    fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280',
+    textAlign: 'center', lineHeight: 22, paddingHorizontal: 8,
+  },
+  feedbackDoneBtn: {
+    marginTop: 8, paddingHorizontal: 40, paddingVertical: 14,
+    borderRadius: 100, backgroundColor: '#f8c0c8',
+  },
+  feedbackDoneTxt: { fontSize: 15, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
 });

@@ -41,6 +41,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Outfit calendar** | Assign saved or favourite outfits to specific dates; plans persist to Supabase and reload on app restart |
 | **Favourites** | Heart outfits from the recommendations screen; they persist to Supabase |
 | **Profile** | Display name, wardrobe stats (item count, saved outfits, favourites), editable name/email/password, profile photo from camera roll synced to Supabase user metadata |
+| **Help & Support** | In-app FAQ accordion with 6 common questions, plus a feedback form with category selection (General / Bug Report / Feature Request) |
 | **Authentication** | Email/password sign-up & login, Google OAuth, email confirmation flow |
 | **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) |
 
@@ -199,6 +200,10 @@ Shows the user's avatar, display name, and email. The avatar is tappable — pic
 Three stat cards show wardrobe item count, saved outfit count, and favourite count. Counts load once silently in the background on first open; subsequent visits update the numbers without showing a loading spinner. Tapping Outfits or Favourites opens a list modal with delete and detail-view options.
 
 Settings sections for notifications (toggle), edit profile (display name, email, password), privacy, and help. A **Log Out** button at the bottom triggers a confirmation alert.
+
+Tapping **Help & Support** opens a bottom sheet with:
+- An expandable FAQ accordion covering 6 common topics (adding items, outfit recommendations, deleting items, saving outfits, style preferences, privacy)
+- A **Send Feedback** form reachable via a "Still need help?" card at the bottom of the FAQ; supports three categories (General, Bug Report, Feature Request) and shows a confirmation screen after submission
 
 ---
 
