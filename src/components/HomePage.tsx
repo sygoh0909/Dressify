@@ -3,10 +3,10 @@ import { useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, Modal,
   FlatList, Dimensions, Pressable, SafeAreaView,
-  KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert, StatusBar,
+  KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert, StatusBar, Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Search, Plus, Camera, Upload, X, Edit2, Trash2 } from 'lucide-react-native';
+import { Search, Plus, Camera, Upload, X, Edit2, Trash2, Check } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -24,6 +24,7 @@ interface Props {
   clothingItems: ClothingItem[];
   updateClothingItem: (item: ClothingItem) => void;
   deleteClothingItem: (id: string) => void;
+  bulkDeleteItems: (ids: string[]) => Promise<void>;
   favIds: string[];
   onFavsChange: (ids: string[]) => void;
 }
@@ -34,9 +35,51 @@ const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessor
 const emojiFor = (cat: string) =>
   ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Shoes: '👟', Bags: '👜', Accessories: '💍', Outerwear: '🧥' }[cat] ?? '👗');
 
-export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, favIds, onFavsChange }: Props) {
+export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, bulkDeleteItems, favIds, onFavsChange }: Props) {
   const [cat, setCat]   = useState('All');
   const [query, setQuery] = useState('');
+
+  // Bulk select
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const enterSelectMode = (id: string) => {
+    Vibration.vibrate(30);
+    setSelectMode(true);
+    setSelectedIds(new Set([id]));
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const bulkDelete = () => {
+    const count = selectedIds.size;
+    if (count === 0) return;
+    Alert.alert(
+      `Delete ${count} item${count !== 1 ? 's' : ''}?`,
+      'These items will be permanently removed from your wardrobe along with any related outfits.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => {
+          const ids = [...selectedIds];
+          onFavsChange(favIds.filter(f => !selectedIds.has(f)));
+          bulkDeleteItems(ids);
+          exitSelectMode();
+        }},
+      ],
+    );
+  };
 
   // Modals
   const [showAdd, setShowAdd]           = useState(false);
@@ -52,6 +95,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   );
 
   const openItem = (item: ClothingItem) => {
+    if (selectMode) { toggleSelect(item.id); return; }
     setSelected(item);
     setEditName(item.name);
     setEditCat(item.category);
@@ -127,7 +171,19 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
 
         {/* Header */}
         <View style={s.header}>
-          <Text style={s.headerTitle}>My Closet</Text>
+          {selectMode ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+              <TouchableOpacity onPress={exitSelectMode} hitSlop={10}>
+                <Text style={{ fontSize: 15, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#6b7280' }}>Cancel</Text>
+              </TouchableOpacity>
+              <Text style={s.headerTitle}>{selectedIds.size} selected</Text>
+              <TouchableOpacity onPress={bulkDelete} disabled={selectedIds.size === 0} hitSlop={10}>
+                <Trash2 size={22} color={selectedIds.size > 0 ? '#dc2626' : '#d1d5db'} />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <Text style={s.headerTitle}>My Closet</Text>
+          )}
         </View>
 
         {/* Search bar */}
@@ -183,24 +239,37 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
           columnWrapperStyle={s.row}
           contentContainerStyle={s.grid}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => (
-            <TouchableOpacity style={s.card} onPress={() => openItem(item)} activeOpacity={0.88}>
-              <View style={s.cardImg}>
-                {item.image
-                  ? <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                  : (
-                    <>
-                      <LinearGradient colors={['#fdf2f8', '#e0f3ff']} style={StyleSheet.absoluteFill} />
-                      <Text style={s.cardEmoji}>{emojiFor(item.category)}</Text>
-                    </>
+          renderItem={({ item }) => {
+            const isSelected = selectMode && selectedIds.has(item.id);
+            return (
+              <TouchableOpacity
+                style={[s.card, isSelected && s.cardSelected]}
+                onPress={() => openItem(item)}
+                onLongPress={() => !selectMode && enterSelectMode(item.id)}
+                activeOpacity={0.88}
+              >
+                <View style={s.cardImg}>
+                  {item.image
+                    ? <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                    : (
+                      <>
+                        <LinearGradient colors={['#fdf2f8', '#e0f3ff']} style={StyleSheet.absoluteFill} />
+                        <Text style={s.cardEmoji}>{emojiFor(item.category)}</Text>
+                      </>
+                    )}
+                  {selectMode && (
+                    <View style={[s.selectCircle, isSelected && s.selectCircleActive]}>
+                      {isSelected && <Check size={14} color="white" strokeWidth={3} />}
+                    </View>
                   )}
-              </View>
-              <View style={s.cardInfo}>
-                <Text style={s.cardName} numberOfLines={1}>{item.name}</Text>
-                <Text style={s.cardCat}>{item.category}</Text>
-              </View>
-            </TouchableOpacity>
-          )}
+                </View>
+                <View style={s.cardInfo}>
+                  <Text style={s.cardName} numberOfLines={1}>{item.name}</Text>
+                  <Text style={s.cardCat}>{item.category}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          }}
           ListEmptyComponent={
             <View style={s.empty}>
               <Text style={{ fontSize: 52 }}>👗</Text>
@@ -436,8 +505,22 @@ const s = StyleSheet.create({
     width: CARD, backgroundColor: 'white', borderRadius: 18, overflow: 'hidden',
     shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 4,
   },
+  cardSelected: {
+    borderWidth: 2, borderColor: '#f8c0c8',
+    shadowColor: '#f8c0c8', shadowOpacity: 0.3,
+  },
   cardImg: { aspectRatio: 3 / 4, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
   cardEmoji: { fontSize: 48 },
+  selectCircle: {
+    position: 'absolute', top: 8, right: 8,
+    width: 24, height: 24, borderRadius: 12,
+    borderWidth: 2, borderColor: 'white',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  selectCircleActive: {
+    backgroundColor: '#f8c0c8', borderColor: '#f8c0c8',
+  },
 
   cardInfo: { padding: 10 },
   cardName: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#111827', marginBottom: 3 },

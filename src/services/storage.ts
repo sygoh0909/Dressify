@@ -66,6 +66,29 @@ export async function markOnboarded(): Promise<void> {
   } catch {}
 }
 
+// ── Wardrobe cache ────────────────────────────────────────────
+const wardrobeCacheKey = (userId: string) => `dressify_wardrobe_cache_${userId}`;
+
+export async function getCachedWardrobe(userId: string): Promise<{ items: any[]; savedOutfits: any[]; favourites: any[] } | null> {
+  try {
+    const raw = await AsyncStorage.getItem(wardrobeCacheKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+export async function setCachedWardrobe(userId: string, data: { items: any[]; savedOutfits: any[]; favourites: any[] }): Promise<void> {
+  try {
+    await AsyncStorage.setItem(wardrobeCacheKey(userId), JSON.stringify(data));
+  } catch {}
+}
+
+export async function clearCachedWardrobe(userId: string): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(wardrobeCacheKey(userId));
+  } catch {}
+}
+
 // Clear all app data (call on logout if you want a full reset)
 export async function clearAllAppData(): Promise<void> {
   try {

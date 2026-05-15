@@ -35,7 +35,7 @@ async function _authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-async function analyzeImage(imageUri: string): Promise<{
+async function analyzeImage(imageUri: string, retries = 2): Promise<{
   item: Partial<ClothingItem>;
   visibilityOk: boolean;
   visibilityMessage: string;
@@ -44,15 +44,30 @@ async function analyzeImage(imageUri: string): Promise<{
   const headers = await _authHeaders();
   const formData = new FormData();
   (formData as any).append('file', { uri: imageUri, type: 'image/jpeg', name: 'clothing.jpg' } as any);
-  const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, { method: 'POST', headers, body: formData });
-  if (!res.ok) throw new Error(`Upload failed: ${await res.text()}`);
-  const data = await res.json();
-  return {
-    item: data.item ?? {},
-    visibilityOk: data.visibilityOk ?? true,
-    visibilityMessage: data.visibilityMessage ?? '',
-    qualityIssues: data.quality?.issues ?? [],
-  };
+
+  let lastError: any;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, {
+        method: 'POST', headers, body: formData, signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!res.ok) throw new Error(`Upload failed: ${await res.text()}`);
+      const data = await res.json();
+      return {
+        item: data.item ?? {},
+        visibilityOk: data.visibilityOk ?? true,
+        visibilityMessage: data.visibilityMessage ?? '',
+        qualityIssues: data.quality?.issues ?? [],
+      };
+    } catch (err: any) {
+      lastError = err;
+      if (attempt < retries) await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+  throw lastError;
 }
 
 // ── Batch mode ─────────────────────────────────────────────────
@@ -265,6 +280,7 @@ function BatchReviewScreen({
             subCategory: result.item.subCategory && detected && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)
               ? result.item.subCategory : '',
             colors: result.item.colors?.filter(c => COLORS.some(col => col.name === c)) ?? [],
+            occasions: result.item.occasions?.filter((o: string) => OCCASIONS.includes(o as any)) ?? [],
             expanded: !detected, // auto-expand if category not detected
           }));
         })
@@ -538,9 +554,15 @@ function SingleAddPage({
         if (result.item.subCategory && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)) {
           setSubCategory(result.item.subCategory);
         }
+        if (result.item.occasions?.length) setSelOccasions(result.item.occasions.filter((o: string) => OCCASIONS.includes(o as any)));
       }
     } catch (err: any) {
-      setDetectError(`Couldn't analyse the photo: ${err.message ?? 'Unknown error'}. Please select a category manually.`);
+      const isNetwork = err.name === 'AbortError' || err.message?.includes('Network') || err.message?.includes('fetch');
+      setDetectError(
+        isNetwork
+          ? 'Network error — could not reach the server. Tap retry or select a category manually.'
+          : `Couldn't analyse the photo: ${err.message ?? 'Unknown error'}. Please select a category manually.`
+      );
     } finally {
       setDetecting(false);
     }
@@ -738,7 +760,15 @@ function SingleAddPage({
           {!detecting && detectError && (
             <View style={[s.banner, s.bannerError]}>
               <AlertCircle size={16} color="#ef4444" />
-              <Text style={[s.bannerTxt, { color: '#ef4444' }]}>{detectError}</Text>
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[s.bannerTxt, { color: '#ef4444' }]}>{detectError}</Text>
+                {imageUri && (
+                  <TouchableOpacity onPress={() => runAnalysis(imageUri)} style={s.reuploadBtn} activeOpacity={0.85}>
+                    <RefreshCw size={12} color="white" />
+                    <Text style={s.reuploadBtnTxt}>Retry</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           )}
           {!detecting && !detectError && !visibilityWarning && category && imageUri && (

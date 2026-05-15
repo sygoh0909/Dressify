@@ -12,18 +12,19 @@ from supabase import create_client, Client
 
 _URL: str = ""
 _KEY: str = ""
+_client: Client | None = None
 
 
 def _db() -> Client:
-    global _URL, _KEY
-    if not _URL:
-        _URL = os.environ.get("SUPABASE_URL", "")
-        _KEY = os.environ.get("SUPABASE_KEY", "")
-        if not _URL or not _KEY:
-            raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set")
-    # Fresh client per call — avoids stale HTTP/2 connections being reused
-    # after Supabase's idle-timeout closes the server-side stream.
-    return create_client(_URL, _KEY)
+    global _URL, _KEY, _client
+    if _client is not None:
+        return _client
+    _URL = os.environ.get("SUPABASE_URL", "")
+    _KEY = os.environ.get("SUPABASE_KEY", "")
+    if not _URL or not _KEY:
+        raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set")
+    _client = create_client(_URL, _KEY)
+    return _client
 
 
 # ── Wardrobe ──────────────────────────────────────────────────────────────────
@@ -126,10 +127,32 @@ def upsert_calendar_event(event: dict) -> dict:
     return res.data[0] if res.data else event
 
 
+# ── Bootstrap (all user data in one call) ─────────────────────────────────────
+
+def get_user_bootstrap(user_id: str) -> dict:
+    db = _db()
+    items = db.table("wardrobe_items").select("*").eq("userId", user_id).execute()
+    outfits = db.table("saved_outfits").select("*").eq("userId", user_id).order("createdAt", desc=True).execute()
+    favs = db.table("favourite_outfits").select("*").eq("userId", user_id).order("createdAt", desc=True).execute()
+    return {
+        "items": items.data or [],
+        "savedOutfits": outfits.data or [],
+        "favourites": favs.data or [],
+    }
+
+
 # ── Preferences ───────────────────────────────────────────────────────────────
 
 def save_user_preferences(user_id: str, prefs: dict) -> None:
     _db().table("user_preferences").upsert({"userId": user_id, **prefs}).execute()
+
+
+def get_user_preferences(user_id: str) -> dict:
+    res = _db().table("user_preferences").select("*").eq("userId", user_id).limit(1).execute()
+    if res.data:
+        row = res.data[0]
+        return {"styles": row.get("styles", []), "colors": row.get("colors", [])}
+    return {"styles": [], "colors": []}
 
 
 # ── Profile stats ─────────────────────────────────────────────────────────────

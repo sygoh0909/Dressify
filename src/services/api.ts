@@ -113,6 +113,17 @@ export const addFavourite = (data: { name: string; itemIds: string[]; occasion?:
 export const deleteFavourite = (id: string) =>
   apiFetch<{ success: boolean }>(`saved-outfits/favourites/${id}`, { method: 'DELETE' });
 
+// ── Bootstrap (all user data in one request) ─────────────────────
+export interface BootstrapData {
+  items: ClothingItem[];
+  savedOutfits: SavedOutfit[];
+  favourites: SavedOutfit[];
+}
+
+export const getUserBootstrap = (): Promise<BootstrapData> =>
+  apiFetch<{ success: boolean; items: ClothingItem[]; savedOutfits: SavedOutfit[]; favourites: SavedOutfit[] }>('user/bootstrap')
+    .then(({ success, ...data }) => data);
+
 // ── Profile stats ─────────────────────────────────────────────────
 export const getProfileStats = () =>
   apiFetch<{ success: boolean } & ProfileStats>('user/profile-stats')

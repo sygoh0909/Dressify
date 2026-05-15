@@ -15,6 +15,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { supabase } from './src/services/supabase';
 import {
   hasSeenStylePrefs, markStylePrefsSeen,
+  getCachedWardrobe, setCachedWardrobe,
 } from './src/services/storage';
 import {
   getWardrobeItems, addWardrobeItem,
@@ -22,6 +23,7 @@ import {
   getSavedOutfits, deleteSavedOutfit,
   getFavourites, deleteFavourite,
   getCalendarEvents, deleteCalendarEvent,
+  getUserBootstrap,
 } from './src/services/api';
 import type { SavedOutfit } from './src/services/api';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
@@ -70,9 +72,30 @@ function AppInner() {
   // ── Load wardrobe from DB whenever user is logged in ─────────
   useEffect(() => {
     if (!user) { setItems([]); setFavIds([]); setSavedOutfits([]); setFavOutfits([]); return; }
-    getWardrobeItems().then(setItems).catch(() => {});
-    getSavedOutfits().then(setSavedOutfits).catch(() => {});
-    getFavourites().then(setFavOutfits).catch(() => {});
+
+    // Show cached data instantly while fresh data loads
+    getCachedWardrobe(user.id).then(cached => {
+      if (cached) {
+        setItems(cached.items ?? []);
+        setSavedOutfits(cached.savedOutfits ?? []);
+        setFavOutfits(cached.favourites ?? []);
+      }
+    });
+
+    // Fetch fresh data from single bootstrap endpoint
+    getUserBootstrap()
+      .then(data => {
+        setItems(data.items);
+        setSavedOutfits(data.savedOutfits);
+        setFavOutfits(data.favourites);
+        setCachedWardrobe(user.id, data);
+      })
+      .catch(() => {
+        // Fallback to individual requests if bootstrap fails
+        getWardrobeItems().then(setItems).catch(() => {});
+        getSavedOutfits().then(setSavedOutfits).catch(() => {});
+        getFavourites().then(setFavOutfits).catch(() => {});
+      });
   }, [user]);
 
   // ── On mount: restore session state from storage ─────────────
@@ -268,6 +291,30 @@ function AppInner() {
     );
   };
 
+  const bulkDeleteItems = async (ids: string[]) => {
+    const [saved, favs, events] = await Promise.all([
+      getSavedOutfits().catch(() => [] as SavedOutfit[]),
+      getFavourites().catch(() => [] as SavedOutfit[]),
+      getCalendarEvents().catch(() => [] as any[]),
+    ]);
+    const idSet = new Set(ids);
+    const affectedSaved  = saved.filter(o => o.itemIds?.some(i => idSet.has(i)));
+    const affectedFavs   = favs.filter(o => o.itemIds?.some(i => idSet.has(i)));
+    const affectedEvents = (events as any[]).filter(e => (e.itemIds ?? []).some((i: string) => idSet.has(i)));
+
+    setItems(p => p.filter(i => !idSet.has(i.id)));
+    setCalPlans(p => p.filter(e => !(e.itemIds ?? []).some(i => idSet.has(i))));
+    setSavedOutfits(p => p.filter(o => !o.itemIds?.some(i => idSet.has(i))));
+    setFavOutfits(p => p.filter(o => !o.itemIds?.some(i => idSet.has(i))));
+
+    await Promise.allSettled([
+      ...ids.map(id => deleteWardrobeItem(id)),
+      ...affectedSaved.map(o => deleteSavedOutfit(o.id)),
+      ...affectedFavs.map(o => deleteFavourite(o.id)),
+      ...affectedEvents.map((e: any) => deleteCalendarEvent(e.id)),
+    ]);
+  };
+
   // ── Loading states ────────────────────────────────────────────
   if (loading || !appReady) {
     return (
@@ -295,7 +342,7 @@ function AppInner() {
         // redirect to home/prefs once the auth state resolves.
       }} />;
     case 'home':
-      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;
+      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} bulkDeleteItems={bulkDeleteItems} favIds={favIds} onFavsChange={setFavIds} />;
     case 'wardrobe':
       return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} savedOutfits={savedOutfits} favOutfits={favOutfits} />;
     case 'outfits':
@@ -331,7 +378,7 @@ function AppInner() {
         />
       );
     default:
-      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} favIds={favIds} onFavsChange={setFavIds} />;
+      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} bulkDeleteItems={bulkDeleteItems} favIds={favIds} onFavsChange={setFavIds} />;
   }
 }
 
