@@ -60,86 +60,50 @@ def _check_image_quality(image_bytes: bytes) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Person & non-clothing object detection — YOLOv8-nano (local ONNX, no API)
-# Returns (rejected: bool, message: str)
+# Person detection — checks if a human is present in the original image
+# Returns (person_detected: bool, message: str)
 # ─────────────────────────────────────────────────────────────────────────────
-
-_yolo_model = None
-
-def _get_yolo_model():
-    global _yolo_model
-    if _yolo_model is None:
-        from ultralytics import YOLO
-        _yolo_model = YOLO("yolov8n.pt")
-    return _yolo_model
-
-
-# COCO classes that are NOT clothing items — anything here triggers rejection
-_PERSON_CLASSES = {0}  # 'person'
-_NON_CLOTHING_CLASSES = {
-    # person
-    0,
-    # animals
-    14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-    # vehicles
-    1, 2, 3, 4, 5, 6, 7, 8,
-    # furniture / household
-    56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
-    # electronics
-    62, 63, 64, 65, 66, 67,
-    # food / kitchen
-    39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
-    # sports / outdoor
-    29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-    # other objects
-    73, 74, 75, 76, 77, 78, 79,
-}
-
 
 def _check_for_person(image_bytes: bytes) -> tuple[bool, str]:
     """
-    Use YOLOv8-nano to detect people (full body, half body, face, hand, etc.)
-    and non-clothing objects. Rejects if any person or non-clothing object
-    is detected with confidence >= 0.35.
+    Detect whether a person is present using skin-tone pixel analysis.
+    Downsamples to 256px wide for speed. If >=4% of pixels fall in broad
+    skin-tone ranges across multiple ethnicities, flags as person present.
     """
     from PIL import Image
     import numpy as np
 
+    _bilinear = getattr(getattr(Image, "Resampling", None), "BILINEAR", None) or Image.BILINEAR
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        # Downsample for speed
+        scale = 256 / max(img.width, 1)
+        if scale < 1.0:
+            img = img.resize((int(img.width * scale), int(img.height * scale)), _bilinear)
     except Exception:
         return False, ""
 
-    model = _get_yolo_model()
-    results = model.predict(img, conf=0.35, verbose=False)
+    arr = np.array(img).astype(np.float32)
+    h, w = arr.shape[:2]
+    total = h * w
 
-    if not results or len(results) == 0:
-        return False, ""
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    r_g = r - g
 
-    detections = results[0].boxes
-    if detections is None or len(detections) == 0:
-        return False, ""
+    # Broad skin-tone heuristic in RGB covering light to dark skin tones
+    skin_mask = (
+        (r > 60) & (g > 40) & (b > 20) &
+        (r > g) & (r > b) &
+        (r_g > 8) & (r_g < 90) &
+        (r - b > 8) &
+        (r < 250)
+    )
+    skin_fraction = float(skin_mask.sum()) / total
 
-    detected_classes = set(int(c) for c in detections.cls.tolist())
-
-    # Check for person first (priority message)
-    if detected_classes & _PERSON_CLASSES:
+    if skin_fraction > 0.04:
         return True, (
-            "This photo contains a person. "
-            "Please upload a photo of the clothing item only — "
-            "laid flat on a surface or on a hanger, with no one wearing it."
-        )
-
-    # Check for any non-clothing object
-    non_clothing = detected_classes & _NON_CLOTHING_CLASSES
-    if non_clothing:
-        # Get human-readable names for the detected objects
-        names = results[0].names
-        obj_names = [names.get(c, "object") for c in non_clothing]
-        unique_names = list(set(obj_names))[:3]
-        return True, (
-            f"This photo contains non-clothing items ({', '.join(unique_names)}). "
-            "Please upload a photo showing only the clothing item."
+            "This photo appears to contain a person wearing the clothing. "
+            "Please upload a photo of the item on its own (e.g. laid flat or on a hanger)."
         )
 
     return False, ""
