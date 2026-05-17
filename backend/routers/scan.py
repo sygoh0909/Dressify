@@ -100,7 +100,27 @@ def _check_for_person(image_bytes: bytes) -> tuple[bool, str]:
     )
     skin_fraction = float(skin_mask.sum()) / total
 
-    if skin_fraction > 0.04:
+    if skin_fraction > 0.12:
+        skin_pixels = arr[skin_mask]  # shape (N, 3)
+        if skin_pixels.shape[0] > 0:
+            # Uniformity check: fabric/bedsheets have lower variation than real
+            # skin which includes face, hands, arms with natural color gradients.
+            channel_std = skin_pixels.std(axis=0)
+            avg_std = float(channel_std.mean())
+            if avg_std < 25.0:
+                return False, ""
+
+            # Spatial clustering check: real skin (face/hands) is concentrated
+            # in distinct regions, not spread uniformly across the image.
+            skin_rows = np.where(skin_mask)[0]
+            skin_cols = np.where(skin_mask)[1]
+            row_span = (skin_rows.max() - skin_rows.min()) / max(h, 1)
+            col_span = (skin_cols.max() - skin_cols.min()) / max(w, 1)
+            # If skin-tone pixels span >80% of both dimensions, it's likely
+            # a warm-toned surface (bed/fabric), not a person.
+            if row_span > 0.8 and col_span > 0.8:
+                return False, ""
+
         return True, (
             "This photo appears to contain a person wearing the clothing. "
             "Please upload a photo of the item on its own (e.g. laid flat or on a hanger)."
@@ -359,124 +379,84 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Improved category classification using bg-removed image shape + texture
+# CLIP-based category classification (local model, zero-shot)
 # ─────────────────────────────────────────────────────────────────────────────
+
+_clip_model = None
+_clip_processor = None
+
+_CLIP_LABELS = [
+    # (text prompt, category, subcategory)
+    ("a t-shirt", "Tops", "T-Shirt"),
+    ("a blouse or button-up shirt", "Tops", "Blouse"),
+    ("a sweater or knit pullover", "Tops", "Sweater"),
+    ("a tank top or sleeveless top", "Tops", "Tank Top"),
+    ("a hoodie or sweatshirt", "Tops", "Hoodie"),
+    ("jeans or denim pants", "Bottoms", "Jeans"),
+    ("trousers or dress pants", "Bottoms", "Trousers"),
+    ("a skirt", "Bottoms", "Skirt"),
+    ("shorts", "Bottoms", "Shorts"),
+    ("leggings or yoga pants", "Bottoms", "Leggings"),
+    ("a long dress or maxi dress", "Dresses", "Maxi"),
+    ("a short dress or mini dress", "Dresses", "Mini"),
+    ("a midi dress or knee-length dress", "Dresses", "Midi"),
+    ("a jacket or bomber jacket", "Outerwear", "Jacket"),
+    ("a coat or long overcoat", "Outerwear", "Coat"),
+    ("a blazer or suit jacket", "Outerwear", "Blazer"),
+]
+
+def _get_clip():
+    global _clip_model, _clip_processor
+    if _clip_model is None:
+        from transformers import CLIPModel, CLIPProcessor
+        model_name = "openai/clip-vit-base-patch32"
+        _clip_processor = CLIPProcessor.from_pretrained(model_name)
+        _clip_model = CLIPModel.from_pretrained(model_name)
+    return _clip_model, _clip_processor
+
 
 def _classify_category(image_bytes: bytes) -> tuple[str, str]:
     """
-    Classify clothing category from a bg-removed (RGBA) image.
-
-    Strategy:
-    1. Compute the tight bounding box of opaque pixels → real garment shape
-    2. Bounding-box aspect ratio:
-       - Very tall  (ratio > 1.8) → Dresses
-       - Tall-ish   (ratio > 1.1) → Tops or Outerwear
-       - Wide/short (ratio < 0.7) → Bottoms laid flat, or Shoes
-       - Square-ish → could be Tops, Bags, Accessories, Shoes
-    3. Vertical centre-of-mass: is most of the garment mass in top or bottom half?
-    4. Edge density (fabric texture) to distinguish tops vs outerwear vs accessories
+    Classify clothing using CLIP zero-shot classification.
+    Returns (category, subcategory) or ("", "") if confidence is too low.
     """
     from PIL import Image
     import numpy as np
 
     img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
-    arr = np.array(img)
-    alpha = arr[:, :, 3]
-    rgb   = arr[:, :, :3]
-    h, w  = alpha.shape
+    # Composite onto white background for CLIP (it expects RGB)
+    background = Image.new("RGB", img.size, (255, 255, 255))
+    background.paste(img, mask=img.split()[3])
+    img_rgb = background
 
-    opaque = alpha > 30
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return ("", "")
 
-    # ── Tight bounding box ──────────────────────────────────────
-    rows = np.any(opaque, axis=1)
-    cols = np.any(opaque, axis=0)
+    text_prompts = [label[0] for label in _CLIP_LABELS]
 
-    if not rows.any():
-        # No garment found — fall back to full-image heuristic
-        return ("Top", "T-Shirt")
+    inputs = processor(
+        text=text_prompts,
+        images=img_rgb,
+        return_tensors="pt",
+        padding=True,
+    )
 
-    r_min, r_max = int(np.argmax(rows)), int(h - 1 - np.argmax(rows[::-1]))
-    c_min, c_max = int(np.argmax(cols)), int(w - 1 - np.argmax(cols[::-1]))
-    g_h = max(r_max - r_min, 1)
-    g_w = max(c_max - c_min, 1)
-    ratio = g_h / g_w  # > 1 means taller than wide
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0]
+        probs = logits.softmax(dim=0).numpy()
 
-    # ── Colour of garment pixels ────────────────────────────────
-    garment_pixels = rgb[opaque]
-    avg_brightness = float(garment_pixels.mean()) if len(garment_pixels) else 128.0
+    best_idx = int(np.argmax(probs))
+    confidence = float(probs[best_idx])
 
-    # Vertical centre of mass (normalised 0=top, 1=bottom)
-    row_counts  = opaque.sum(axis=1).astype(float)
-    row_indices = np.arange(h, dtype=float)
-    total_mass  = row_counts.sum()
-    vcm = float((row_counts * row_indices).sum() / total_mass) / h if total_mass > 0 else 0.5
+    if confidence < 0.15:
+        return ("", "")
 
-    # ── Texture / edge density in bounding box ──────────────────
-    roi_gray = garment_pixels.mean(axis=1) if len(garment_pixels) else np.array([128.0])
-    pixel_var = float(np.var(roi_gray))
-
-    # ── Silhouette width variance (captures flare of skirts vs tube of tops) ──
-    # How much does the width of the garment vary row to row?
-    opaque_in_bbox = opaque[r_min:r_max+1, c_min:c_max+1]
-    row_widths = opaque_in_bbox.sum(axis=1).astype(float)
-    width_cv = float(np.std(row_widths) / (row_widths.mean() + 1e-6))
-
-    # ── Width bottom-vs-top ratio (flared = skirt, narrow = pants/jeans) ──
-    third = max(1, g_h // 3)
-    top_w    = float(opaque_in_bbox[:third, :].sum(axis=1).mean() + 1e-6)
-    bottom_w = float(opaque_in_bbox[-third:, :].sum(axis=1).mean() + 1e-6)
-    flare_ratio = bottom_w / top_w
-
-    # ── Decision tree ───────────────────────────────────────────
-
-    # Very dark, low texture → likely Shoes (boots/sneakers)
-    if avg_brightness < 55 and ratio < 0.9:
-        return ("Shoes", "Boots" if ratio > 0.5 else "Sneakers")
-
-    # Very wide and short → Shoes (side view) or flat-laid bottoms
-    if ratio < 0.65:
-        if avg_brightness < 80:
-            return ("Shoes", "Sneakers")
-        return ("Bottoms", "Jeans")
-
-    # Very tall → full-length garment
-    if ratio > 1.9:
-        if flare_ratio > 1.3:
-            return ("Dresses", "Maxi")
-        return ("Dresses", "Midi")
-
-    # Tall-ish (1.3–1.9) → top or dress depending on flare
-    if ratio > 1.3:
-        if flare_ratio > 1.5:
-            return ("Dresses", "Mini")
-        # Dark outerwear
-        if avg_brightness < 80 and pixel_var > 500:
-            return ("Outerwear", "Jacket")
-        return ("Tops", "Shirt")
-
-    # Moderately tall (0.9–1.3) — the tricky zone
-    if ratio > 0.9:
-        # Skirt: flared silhouette, vcm in lower half
-        if flare_ratio > 1.4 and vcm > 0.5:
-            return ("Bottoms", "Skirt")
-        # Pants/jeans: two-column silhouette (high width variance = leg gap)
-        if width_cv > 0.3 and vcm > 0.5:
-            return ("Bottoms", "Jeans")
-        # Bag: compact, low height, vcm centred
-        if ratio < 1.05 and avg_brightness > 60 and pixel_var < 800:
-            return ("Bags", "Handbag")
-        # Outerwear if quite dark and varied
-        if avg_brightness < 80:
-            return ("Outerwear", "Jacket")
-        # Default: top
-        return ("Tops", "Blouse")
-
-    # Square-ish (0.7–0.9) → shoe, bag, or accessory
-    if avg_brightness < 60:
-        return ("Shoes", "Boots")
-    if pixel_var < 300:
-        return ("Accessories", "Jewelry")
-    return ("Bags", "Handbag")
+    _, category, sub_category = _CLIP_LABELS[best_idx]
+    return (category, sub_category)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -565,7 +545,7 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
     occasions = _infer_occasions(category, colors)
 
     primary_color = colors[0] if colors else "Unknown"
-    name = f"{primary_color} {sub_category}"
+    name = f"{primary_color} {sub_category}".strip() if sub_category else ""
 
     from PIL import Image
     img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
@@ -581,10 +561,13 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
     else:
         fit = "Regular"
 
-    notes = (
-        f"{pattern} {sub_category.lower()} in {', '.join(colors[:2]).lower()}. "
-        f"Great for {occasions[0].lower()} wear."
-    )
+    if sub_category and occasions:
+        notes = (
+            f"{pattern} {sub_category.lower()} in {', '.join(colors[:2]).lower()}. "
+            f"Great for {occasions[0].lower()} wear."
+        )
+    else:
+        notes = ""
 
     return {
         "name": name,
@@ -838,7 +821,7 @@ async def add_and_analyze(
     primary_color = colors[0] if colors else "Unknown"
 
     item = {
-        "name": f"{primary_color} {sub_category}",
+        "name": f"{primary_color} {sub_category}".strip() if sub_category else "",
         "category": category,
         "subCategory": sub_category,
         "colors": colors,
