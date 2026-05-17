@@ -21,7 +21,7 @@ A React Native mobile app for managing your wardrobe, building outfits, and plan
 
 ## Overview
 
-Dressify lets users digitise their wardrobe by photographing clothing items, then uses AI (via a Python backend) to automatically detect the category, name, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion and colour, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
+Dressify lets users digitise their wardrobe by photographing clothing items, then uses on-device AI (YOLOv8 object detection + shape-based classification) to automatically detect the category, name, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
 
 ---
 
@@ -30,20 +30,35 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | Feature | Description |
 |---|---|
 | **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes |
-| **AI item analysis** | Upload a photo and the backend auto-detects name, category, sub-category, and colours |
-| **Background removal** | Item photos are processed to remove backgrounds for a clean, consistent look |
-| **Person detection** | Rejects photos containing people and shows a friendly prompt to retake with clothing only |
+| **AI item detection** | YOLOv8-nano person/object detection rejects non-clothing photos; shape-based classification auto-detects category, sub-category, and colours from silhouette analysis |
+| **Image quality checks** | Automatic blur, brightness, exposure, and resolution scoring — low-quality photos are rejected with actionable feedback |
+| **Background removal** | Local rembg (U2Net ONNX) removes backgrounds for clean, transparent PNGs |
+| **Person detection** | YOLOv8-nano detects people at 35%+ confidence and shows a friendly prompt to retake with clothing only |
+| **Non-clothing object rejection** | Detects vehicles, animals, furniture, electronics, food, and sports equipment — only accepts clothing photos |
+| **Multi-item detection** | After bg removal, vertical alpha gap analysis detects when multiple garments are in one photo and prompts to photograph one at a time |
+| **Garment visibility check** | Checks coverage (min 8%), edge cropping (top/bottom/sides), and garment size — warns if item is cut off or too distant |
+| **Shape-based classification** | Analyses bounding box aspect ratio, vertical centre of mass, silhouette width variance, flare ratio, texture, and brightness to classify into 7 categories and 40+ sub-categories |
+| **Colour extraction** | K-means clustering (k=3) on opaque garment pixels, mapped to 16 named colours |
+| **Pattern detection** | Detects Solid, Striped, Floral, Graphic, or Patterned via channel/row/col variance |
+| **Season & occasion inference** | Automatic season and occasion tagging based on detected colours and category |
 | **Batch upload** | Select up to 20 photos at once; each is analysed in parallel and reviewed before saving |
-| **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits |
-| **Outfit recommendations** | Swipe-style cards built from your real wardrobe items, filtered by occasion and colour preference |
-| **Occasion-aware filtering** | Hard garment-type rules ensure Formal never shows shorts or T-shirts, Date Night excludes casual/sporty items, Workout only shows activewear |
-| **Colour preference filter** | Pick a colour swatch before generating recommendations; if no matching items exist, similar colours in your wardrobe are suggested |
+| **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits; bg-removed images cached across sessions |
+| **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference |
+| **Occasion-aware filtering** | Hard garment-type exclusion rules: Formal excludes shorts/T-shirts; Date Night excludes casual/sporty; Workout whitelists activewear only |
+| **Colour preference filter** | Pick a colour swatch before generating; if no match, similar colours in your wardrobe are suggested as tap-to-select chips |
+| **Style preference integration** | User's saved style preferences (from onboarding or profile) influence outfit scoring via subtype affinity mapping |
+| **Colour harmony scoring** | Outfit pairs scored on neutral pairing, complementary harmony, and similar-colour matching |
+| **Formality matching** | Subtype-level formality scores (0–4 scale) ensure outfit pieces are at compatible dress levels |
 | **Outfit calendar** | Assign saved or favourite outfits to specific dates; plans persist to Supabase and reload on app restart |
-| **Favourites** | Heart outfits from the recommendations screen; they persist to Supabase |
-| **Profile** | Display name, wardrobe stats (item count, saved outfits, favourites), editable name/email/password, profile photo from camera roll synced to Supabase user metadata |
-| **Help & Support** | In-app FAQ accordion with 6 common questions, plus a feedback form with category selection (General / Bug Report / Feature Request) |
-| **Authentication** | Email/password sign-up & login, Google OAuth, email confirmation flow |
-| **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) |
+| **Favourites** | Heart outfits from the swipe screen; they persist to Supabase as favourite outfits |
+| **Profile** | Display name, avatar (camera roll photo synced to Supabase metadata), wardrobe stats, editable name/email/password |
+| **Style preferences (Profile)** | View and edit style types and colour palettes directly from Profile > Preferences without re-running onboarding |
+| **Help & Support** | In-app FAQ accordion with 8 common questions, plus a feedback form with category selection (General / Bug Report / Feature Request) |
+| **Authentication** | Email/password sign-up & login, Google OAuth, email confirmation deep links |
+| **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) — per-user via AsyncStorage |
+| **Bootstrap endpoint** | Single `/user/bootstrap` API call loads wardrobe items, saved outfits, and favourites at once for fast app startup |
+| **Offline-ready caching** | Wardrobe data cached in AsyncStorage for instant display; fresh data loaded in background |
+| **Cascading delete** | Deleting an item also removes related outfits, favourites, and calendar events with user confirmation |
 
 ---
 
@@ -57,8 +72,9 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Auth** | Supabase Auth — email/password + Google OAuth via `expo-auth-session` |
 | **Database** | Supabase (Postgres) — wardrobe items, saved outfits, favourites, calendar events, user preferences |
 | **Storage** | Supabase Storage bucket `wardrobe-images` for clothing photos |
-| **Local persistence** | `@react-native-async-storage/async-storage` for session flags |
-| **AI / backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network) |
+| **Local persistence** | `@react-native-async-storage/async-storage` for session flags + wardrobe cache |
+| **AI / detection** | YOLOv8-nano (ONNX) for person/object detection; rembg (U2Net) for background removal; NumPy/Pillow for shape classification |
+| **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network) |
 | **Image picking** | `expo-image-picker` — camera and gallery, single and multi-select |
 | **Fonts** | Plus Jakarta Sans (400, 500, 600, 700) via `@expo-google-fonts` |
 | **Icons** | `lucide-react-native` |
@@ -70,7 +86,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 
 ```
 dressify-app/
-├── App.tsx                          # Root component — auth state, page router, shared state
+├── App.tsx                          # Root component — auth state, page router, shared state, caching
 ├── index.ts                         # Entry point (registerRootComponent)
 ├── metro.config.js                  # Metro config — disables ESM for @supabase packages
 ├── app.json                         # Expo config — bundle ID, scheme, permissions, icons
@@ -82,27 +98,29 @@ dressify-app/
 │
 ├── backend/
 │   ├── main.py                      # FastAPI app entry point
+│   ├── auth.py                      # JWT / x-user-id authentication dependency
 │   ├── db.py                        # Supabase database layer (wardrobe, outfits, calendar, etc.)
 │   ├── schema.sql                   # SQL to create all tables in Supabase
 │   └── routers/
 │       ├── wardrobe.py              # /wardrobe/items CRUD
-│       ├── saved_outfits.py         # /saved-outfits and /saved-outfits/favourites
+│       ├── saved_outfits.py         # /saved-outfits CRUD + /saved-outfits/favourites CRUD
 │       ├── calendar.py              # /calendar/schedule, GET /calendar, DELETE /calendar/:id
-│       ├── scan.py                  # /scan/analyze, /scan/remove-bg-from-url, /scan/add-and-analyze
-│       ├── user.py                  # /user/profile-stats, /user/preferences
-│       └── tryon.py                 # /tryon/mix-and-match, /tryon/recommend
+│       ├── scan.py                  # /scan/analyze, /scan/add-and-analyze, /scan/remove-bg, /scan/check-quality
+│       ├── preferences.py           # /user/preferences, /user/profile-stats, /user/bootstrap
+│       ├── outfits.py               # /outfits (legacy)
+│       └── tryon.py                 # /tryon/mix-and-match, /tryon/recommend (stubs — handled client-side)
 │
 └── src/
     ├── components/
     │   ├── WelcomeScreen.tsx         # Landing page — login, sign-up, Google auth modals
     │   ├── StylePreferencesScreen.tsx # First-login onboarding — style type + colour palette
-    │   ├── HomePage.tsx              # Main feed — wardrobe grid, item detail, add item button
+    │   ├── HomePage.tsx              # Main feed — wardrobe grid, item detail, add/edit/delete
     │   ├── ScanPage.tsx              # Camera / gallery entry point for adding new items
     │   ├── AddItemsPage.tsx          # Single item add/edit + batch review screen
     │   ├── WardrobePage.tsx          # Mix & Match canvas with draggable outfit builder
-    │   ├── OutfitRecommendationsSwipe.tsx  # Swipeable outfit suggestion cards with filters
+    │   ├── OutfitRecommendationsSwipe.tsx  # Swipeable outfit cards with scoring & filters
     │   ├── CalendarPage.tsx          # Monthly calendar for scheduling outfits (DB-persisted)
-    │   ├── ProfilePage.tsx           # User profile, stats, saved/favourite outfits, photo editing
+    │   ├── ProfilePage.tsx           # User profile, stats, saved/fav outfits, prefs, help
     │   ├── BottomNavigation.tsx      # Shared bottom tab bar (5 tabs)
     │   └── figma/
     │       └── ImageWithFallback.tsx # Image component with error fallback
@@ -113,7 +131,7 @@ dressify-app/
     ├── services/
     │   ├── supabase.ts               # Supabase client (URL, anon key, AsyncStorage session)
     │   ├── api.ts                    # All HTTP calls to the Python backend + Supabase storage
-    │   └── storage.ts                # AsyncStorage helpers for onboarding flags
+    │   └── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
     │
     └── constants/
         └── wardrobe.ts               # Categories, sub-categories, colours, occasions, sample data
@@ -127,17 +145,19 @@ dressify-app/
 The entry screen shown to unauthenticated users. Contains the Dressify logo card (shirt icon on a pink-to-blue gradient), a **Log In** button, a **Sign Up** button, and a Google sign-in circle. Both email flows open modal sheets with form validation. After successful login or sign-up, the root router checks whether the user has seen the style preferences screen.
 
 ### StylePreferencesScreen
-A two-step onboarding flow shown once per device after the first login.
-- **Step 1** — Select one or more style archetypes (Casual, Formal, Bohemian, Minimalist, Streetwear, etc.)
-- **Step 2** — Select preferred colour palettes (Neutrals, Pastels, Jewel Tones, Earth Tones, etc.)
+A two-step onboarding flow shown once per user after the first login.
+- **Step 1** — Select one or more style archetypes (Casual, Formal, Bohemian, Minimalist, Streetwear, Vintage, Romantic, Sporty, Edgy, Preppy, Glamorous, Eclectic)
+- **Step 2** — Select preferred colour palettes (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold)
 
-Progress is tracked with a gradient progress bar. Completion is stored in AsyncStorage via `markStylePrefsSeen()` so it never shows again on that device.
+Progress is tracked with a gradient progress bar. Completion is stored per-user in AsyncStorage via `markStylePrefsSeen(userId)` so it never shows again for that user on that device. Preferences are also saved to Supabase for server-side persistence.
 
 ### HomePage
 The main screen after login. Shows a grid of all wardrobe items with search and category filtering. Tapping an item opens a detail sheet showing the image, category, colours, occasions, and options to edit or delete. A floating `+` button opens an action sheet with three add options:
 - **Take Photo** — opens the camera
 - **Upload from Gallery** — opens the gallery (multi-select enabled; 2+ photos go to batch mode)
 - **Add Manually** — navigates to `AddItemsPage` with no image
+
+Supports bulk delete mode via an edit icon in the header — deleting items cascades to remove related outfits, favourites, and calendar events after user confirmation.
 
 ### ScanPage
 A dedicated screen for adding new clothing items. Offers three buttons:
@@ -151,16 +171,23 @@ All paths route to `AddItemsPage` with either `imageUri` (single) or `batchImage
 Handles both adding and editing a single item, and the batch review flow.
 
 **Single mode** — displays the selected photo and immediately:
-1. Calls the backend `/scan/add-and-analyze` to detect category, name, and colours (shows "Analysing…" banner)
-2. Simultaneously calls `/scan/remove-bg-from-url` to remove the background; the save button shows "Processing image…" while this runs
+1. Calls the backend `/scan/add-and-analyze` which runs the full detection pipeline:
+   - Image quality check (blur, brightness, resolution, colour variance)
+   - YOLOv8-nano person/object detection (rejects people, animals, vehicles, etc.)
+   - Background removal (rembg U2Net)
+   - Multi-item detection (vertical alpha gap analysis)
+   - Garment visibility check (coverage, cropping, size)
+   - Shape-based category classification (aspect ratio, flare, texture, centre of mass)
+   - Colour extraction (K-means clustering)
+2. Simultaneously calls `/scan/remove-bg-from-url` to get a transparent PNG for storage
 
-If the backend detects a person in the photo, a specific friendly message is shown with a **Retake** button prompting the user to photograph clothing only.
+If the backend detects a person, multiple items, or poor visibility, a specific friendly message is shown with a **Retake** button prompting the user to correct the issue.
 
 The user can manually fill in or correct any field. Save uploads the bg-removed image to Supabase Storage and writes the item to the database.
 
 **Batch mode** (`BatchReviewScreen`) — shows a scrollable list of cards, one per photo. All images are analysed in parallel on mount. Each card shows a thumbnail, detected name/category (editable), and can be expanded to adjust sub-category, colours, and more. Items can be skipped. "Save All" saves each ready item sequentially with progress feedback.
 
-**Edit mode** — pre-fills all fields from the existing item. A trash icon in the header triggers a delete confirmation.
+**Edit mode** — pre-fills all fields from the existing item. A trash icon in the header triggers a delete confirmation with cascade warning.
 
 ### WardrobePage (Mix & Match)
 A drag-and-drop outfit canvas. The top half is a dashed-border canvas where clothing items appear with backgrounds removed. The bottom half is a scrollable grid of wardrobe items filtered by category tab.
@@ -173,7 +200,13 @@ A drag-and-drop outfit canvas. The top half is a dashed-border canvas where clot
 - The Schedule button routes to `CalendarPage` with the current outfit pre-filled
 
 ### OutfitRecommendationsSwipe
-A Tinder-style outfit recommendation screen. Outfits are built client-side by shuffling and combining real wardrobe items into complete looks.
+A Tinder-style outfit recommendation screen. Outfits are built client-side by a scoring algorithm that combines real wardrobe items into complete looks.
+
+**Scoring factors:**
+- Colour harmony (neutral pairing, complementary colours, similar colours)
+- Formality matching (subtype-level scores 0–4 ensure tops/bottoms/shoes are at compatible dress levels)
+- Style affinity (user's saved style preferences boost matching subtypes)
+- Palette preference (user's colour palettes boost items in preferred colour families)
 
 **Filter phase** — choose an occasion and/or colour preference before generating:
 - **Occasion filter** (Casual, Formal, Party, Date Night, Workout) — applies garment-type exclusion rules regardless of user-applied item tags:
@@ -183,11 +216,13 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by sh
   - Workout: whitelist only — T-Shirt, Tank Top, Hoodie, Shorts, Leggings, Joggers, Sneakers
 - **Colour preference** — swatch picker for 14 colours; if fewer than 2 matching items exist, generation is blocked and similar colours found in the wardrobe are suggested as chips to tap
 
-**Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites); swipe left or tap X to skip. Up to 5 outfits are generated per session.
+**Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites via Supabase); swipe left or tap X to skip. Up to 8 outfits are generated per session.
 
 **Finished phase** — summary of liked outfits with calendar scheduling shortcut. Two action buttons:
 - **Get New Suggestions** — regenerates with the same filters
 - **Change Filters** — returns to the filter phase to pick different occasion/colour
+
+Recommendation state (queue, index, liked, phase) persists across page navigation via App.tsx state lifting.
 
 ### CalendarPage
 A monthly calendar view for planning outfits. Tapping a date highlights it and shows a detail panel below. The **Plan Outfit** button opens a modal to pick from saved outfits (Mix & Match saves) or favourites (liked recommendations). Planned dates show a small colour dot.
@@ -197,13 +232,20 @@ Calendar plans are persisted to Supabase (`calendar_events` table) and reloaded 
 ### ProfilePage
 Shows the user's avatar, display name, and email. The avatar is tappable — picking a new photo from the camera roll updates it locally and saves it to Supabase user metadata so it persists across sessions.
 
-Three stat cards show wardrobe item count, saved outfit count, and favourite count. Counts load once silently in the background on first open; subsequent visits update the numbers without showing a loading spinner. Tapping Outfits or Favourites opens a list modal with delete and detail-view options.
+Three stat cards show wardrobe item count, saved outfit count, and favourite count. Tapping Outfits or Favourites opens a list modal with view-detail and delete options.
 
-Settings sections for notifications (toggle), edit profile (display name, email, password), privacy, and help. A **Log Out** button at the bottom triggers a confirmation alert.
+**Preferences section:**
+- **Style Preferences** — opens a full modal to view/edit style types (12 options) and colour palettes (6 palettes with swatch previews); saves directly to Supabase
+- **Notifications** — toggle switch (UI only)
 
-Tapping **Help & Support** opens a bottom sheet with:
-- An expandable FAQ accordion covering 6 common topics (adding items, outfit recommendations, deleting items, saving outfits, style preferences, privacy)
-- A **Send Feedback** form reachable via a "Still need help?" card at the bottom of the FAQ; supports three categories (General, Bug Report, Feature Request) and shows a confirmation screen after submission
+**Account section:**
+- **Edit Profile** — modal with display name, email, and password change (requires current password verification)
+- **Privacy** — placeholder
+
+**Support section:**
+- **Help & Support** — bottom sheet with FAQ accordion (8 questions) + feedback form
+
+A **Log Out** button at the bottom triggers a confirmation alert. Logout clears all in-memory state and navigates to welcome.
 
 ---
 
@@ -227,17 +269,19 @@ All communication with the Python backend and Supabase.
 | `getFavourites` | GET | `/saved-outfits/favourites` | Fetch favourite (liked) outfits |
 | `addFavourite` | POST | `/saved-outfits/favourites` | Save a liked outfit |
 | `deleteFavourite` | DELETE | `/saved-outfits/favourites/:id` | Remove a favourite |
+| `getUserBootstrap` | GET | `/user/bootstrap` | All user data in one request (items + outfits + favourites) |
 | `getProfileStats` | GET | `/user/profile-stats` | Wardrobe count, outfit count, favourite count |
+| `getUserPreferences` | GET | `/user/preferences` | Fetch saved style + colour preferences |
+| `saveUserPreferences` | POST | `/user/preferences` | Save style + colour preferences |
 | `analyzeClothingImage` | POST | `/scan/analyze` | Analyse an image URL or base64 for clothing metadata |
 | `removeBgFromUrl` | POST | `/scan/remove-bg-from-url` | Remove background from a public image URL; returns base64 |
-| `saveUserPreferences` | POST | `/user/preferences` | Save style + colour preferences from onboarding |
 | `scheduleOutfit` | POST | `/calendar/schedule` | Save a calendar outfit plan to Supabase |
 | `getCalendarEvents` | GET | `/calendar` | Fetch all calendar plans for the user |
 | `deleteCalendarEvent` | DELETE | `/calendar/:id` | Remove a calendar plan |
 | `uploadClothingImage` | — | Supabase Storage | Reads a local file URI, encodes to base64, uploads to `wardrobe-images` bucket |
 | `uploadCompositeImage` | — | Supabase Storage | Uploads a base64 composite image to `wardrobe-images/outfits/` |
-| `mixAndMatch` | POST | `/tryon/mix-and-match` | Virtual try-on with a body photo and item IDs |
-| `recommendTryOn` | POST | `/tryon/recommend` | AI outfit recommendations with try-on composites |
+| `mixAndMatch` | POST | `/tryon/mix-and-match` | Virtual try-on stub (handled client-side) |
+| `recommendTryOn` | POST | `/tryon/recommend` | AI recommendations stub (handled client-side) |
 
 All requests include `x-user-id` and `Authorization: Bearer <token>` headers derived from the active Supabase session.
 
@@ -250,13 +294,14 @@ Initialises the Supabase JS client with:
 
 ### `src/services/storage.ts`
 
-AsyncStorage helpers for lightweight device-local flags:
+AsyncStorage helpers for lightweight device-local flags and caching:
 
 | Function | Key | Purpose |
 |---|---|---|
-| `hasSeenStylePrefs` / `markStylePrefsSeen` | `dressify_has_seen_style_prefs` | Whether to show onboarding |
+| `hasSeenStylePrefs` / `markStylePrefsSeen` | `dressify_has_seen_style_prefs_<userId>` | Whether to show onboarding (per-user) |
 | `getBodyPhoto` / `saveBodyPhoto` / `clearBodyPhoto` | `dressify_body_photo_uri` | Cached body photo for try-on |
 | `hasOnboarded` / `markOnboarded` | `dressify_has_onboarded` | General onboarding completion |
+| `getCachedWardrobe` / `setCachedWardrobe` | `dressify_wardrobe_cache_<userId>` | Cached wardrobe data for instant display on app open |
 | `clearAllAppData` | all keys | Full reset (e.g. factory reset) |
 
 ---
@@ -277,6 +322,7 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
 4. If a user is logged in but hasn't seen prefs → show `StylePreferencesScreen`
 5. If no user → stay on `welcome`
 6. A separate effect watches `user` changes to handle login/logout transitions
+7. On login, wardrobe data is loaded via `/user/bootstrap` (cached data shown instantly while fresh data loads)
 
 ---
 
@@ -329,6 +375,15 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
 }
 ```
 
+### UserPreferences
+
+```typescript
+{
+  styles: string[]          // e.g. ['casual', 'minimalist', 'streetwear']
+  colors: string[]          // e.g. ['neutrals', 'pastels']
+}
+```
+
 ---
 
 ## Constants & Configuration
@@ -346,11 +401,15 @@ All wardrobe-domain constants live in `src/constants/wardrobe.ts`.
 - Accessories: Jewelry, Scarf, Hat, Belt, Sunglasses, Watch
 - Bags: Handbag, Backpack, Tote, Clutch, Crossbody, Shoulder Bag
 
-**Colours** (14): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender
+**Colours** (16): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender, Teal, Cream
 
 **Occasions** (12): Work/Office, Casual, Date Night, Party, Formal, Workout, Beach/Pool, Travel, Weekend, Brunch, Evening Out, Outdoor
 
 **Outfit Occasions** (5, used in recommendations filter): Casual, Formal, Party, Date Night, Workout
+
+**Style Archetypes** (12): Casual, Formal, Bohemian, Minimalist, Vintage, Streetwear, Romantic, Sporty, Edgy, Preppy, Glamorous, Eclectic
+
+**Colour Palettes** (6): Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold
 
 ---
 
@@ -376,6 +435,13 @@ npm install
 cd backend
 pip install -r requirements.txt
 ```
+
+Key Python dependencies:
+- `fastapi` + `uvicorn` — HTTP server
+- `ultralytics` — YOLOv8-nano for person/object detection
+- `rembg` — U2Net ONNX model for background removal
+- `Pillow` + `numpy` — image processing, shape classification, colour extraction
+- `supabase` — database access
 
 ### Configure
 
@@ -420,11 +486,11 @@ Verify it's reachable from your phone by opening `http://<your-ip>:8000/docs` in
 | Router | Prefix | Key routes |
 |---|---|---|
 | `wardrobe.py` | `/wardrobe` | GET/POST/PUT/DELETE `/items` |
-| `saved_outfits.py` | `/saved-outfits` | CRUD for saved outfits + `/favourites` |
+| `saved_outfits.py` | `/saved-outfits` | CRUD for saved outfits + `/favourites` CRUD |
 | `calendar.py` | `/calendar` | POST `/schedule`, GET `/calendar`, DELETE `/:id` |
-| `scan.py` | `/scan` | POST `/analyze`, `/remove-bg-from-url`, `/add-and-analyze` |
-| `user.py` | `/user` | GET `/profile-stats`, POST `/preferences` |
-| `tryon.py` | `/tryon` | POST `/mix-and-match`, `/recommend` |
+| `scan.py` | `/scan` | POST `/analyze`, `/add-and-analyze`, `/remove-bg`, `/remove-bg-from-url`, `/check-quality`, `/upload-and-analyze` |
+| `preferences.py` | `/user` | GET/POST `/preferences`, GET `/profile-stats`, GET `/bootstrap` |
+| `tryon.py` | `/tryon` | POST `/mix-and-match`, `/recommend` (stubs — handled client-side) |
 
 Interactive API docs available at `http://<your-ip>:8000/docs` while the server is running.
 

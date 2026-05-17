@@ -65,35 +65,35 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const faqs = [
     {
       q: 'How do I add clothing items to my wardrobe?',
-      a: 'Tap the "+" button on the Wardrobe page, then choose to take a photo or pick one from your library. Our AI will automatically detect the clothing category — you can also edit it manually before saving.',
+      a: 'Tap the "+" button on the Home page, then choose to take a photo, upload from your gallery, or add manually. You can also select up to 20 photos at once for batch upload. Our AI automatically detects the category, colours, and name — you can review and edit before saving.',
+    },
+    {
+      q: 'Why was my photo rejected?',
+      a: 'Dressify checks each photo for quality issues. Photos may be rejected if they contain a person, non-clothing objects (animals, furniture, etc.), multiple items in one frame, are too blurry or dark, or if the garment is cut off at the edges. Try photographing one item at a time, laid flat or on a hanger, against a plain background.',
     },
     {
       q: 'How does outfit recommendation work?',
-      a: 'Dressify matches tops with bottoms (or dresses with accessories), considers colour harmony between pieces, formality level of each item, and your saved style preferences. Use the occasion, style, and colour filters on the Outfits page for more tailored results.',
+      a: 'Dressify builds outfits from your real wardrobe by scoring combinations on colour harmony, formality matching, and your saved style preferences. Choose an occasion and colour filter for tailored results. Swipe right to favourite an outfit, or left to skip.',
     },
     {
-      q: 'Can I delete items from my wardrobe?',
-      a: 'Yes! On the Wardrobe page, tap the edit icon (top right) to enter edit mode, then tap the trash icon on any item to remove it. You can delete multiple items in one go while in edit mode.',
+      q: 'What are the occasion filters?',
+      a: 'Occasion filters apply smart garment rules: Formal excludes shorts and T-shirts, Date Night excludes casual/sporty items, Workout only shows activewear, and Party excludes joggers and hoodies. These ensure recommendations match the dress code.',
     },
     {
       q: 'How do I save or favourite an outfit?',
-      a: 'While swiping through outfit recommendations, tap the heart icon to add it to your Favourites, or tap "Save to Outfit" to save it to your Mix & Match collection. You can view both from your Profile page stats.',
-    },
-    {
-      q: 'How do I save an outfit to my calendar?',
-      a: 'On the outfit recommendations screen, tap "Save to Calendar" below any outfit, then pick a date from the date picker. You can also go to the Calendar page directly and tap a date to assign any saved or favourite outfit to that day.',
+      a: 'On the Mix & Match canvas, tap Save to name and store your outfit. On the Recommendations screen, swipe right or tap the heart to add it to Favourites. View both from your Profile stats cards.',
     },
     {
       q: 'How do I plan outfits on the Calendar?',
-      a: 'Open the Calendar page from the bottom navigation. Tap any date to select it, then choose an outfit from your saved Mix & Match or Favourites tabs in the panel below. The outfit will appear as a dot on that date.',
+      a: 'Open the Calendar page from the bottom navigation. Tap any date, then choose an outfit from your saved Mix & Match or Favourites. The outfit appears as a dot on that date. You can also schedule directly from the Recommendations screen after liking an outfit.',
     },
     {
       q: 'How do I update my style preferences?',
-      a: 'Go to Profile > Preferences > Style Preferences. You can update your favourite styles and colour palettes at any time — they\'ll be used to personalise your outfit recommendations.',
+      a: 'Go to Profile > Preferences > Style Preferences. You can update your favourite styles (Casual, Bohemian, Minimalist, etc.) and colour palettes (Neutrals, Pastels, Jewel Tones, etc.) at any time. These personalise your outfit recommendations.',
     },
     {
       q: 'Is my wardrobe data private?',
-      a: 'Absolutely. Your wardrobe photos and data are stored securely and linked only to your account. We never share your personal data or images with third parties.',
+      a: 'Absolutely. Your wardrobe photos and data are stored securely in your personal account and are never shared with third parties. All AI analysis runs on our private server — your images are not sent to external services.',
     },
   ];
 

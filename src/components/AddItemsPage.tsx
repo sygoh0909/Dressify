@@ -536,6 +536,8 @@ function SingleAddPage({
           setVisibilityWarning(result.visibilityMessage);
           return;
         }
+
+        // No clothing detected — show as blocking error
         setVisibilityWarning(result.visibilityMessage);
         return;
       }
