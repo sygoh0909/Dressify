@@ -29,11 +29,11 @@ interface Props {
   onFavsChange: (ids: string[]) => void;
 }
 
-const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessories', 'Bags'];
-const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessories', 'Bags'];
+const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Outerwear'];
+const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear'];
 
 const emojiFor = (cat: string) =>
-  ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Shoes: '👟', Bags: '👜', Accessories: '💍', Outerwear: '🧥' }[cat] ?? '👗');
+  ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: '🧥' }[cat] ?? '👗');
 
 export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, bulkDeleteItems, favIds, onFavsChange }: Props) {
   const [cat, setCat]   = useState('All');

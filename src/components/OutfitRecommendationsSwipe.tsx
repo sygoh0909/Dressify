@@ -43,19 +43,21 @@ interface OutfitRecommendationsSwipeProps {
 }
 
 // ── Slot mapping ───────────────────────────────────────────────
-type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear' | 'shoes' | 'bag' | 'acc' | 'other';
+type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear' | 'other';
 const CAT_SLOT: Record<string, SlotKey> = {
   Tops: 'top', Bottoms: 'bottom', Dresses: 'full',
-  Outerwear: 'outerwear', Shoes: 'shoes', Bags: 'bag', Accessories: 'acc',
+  Outerwear: 'outerwear',
 };
 
 // ── Client-side outfit builder ─────────────────────────────────
 const OCCASION_MAP: Record<string, string[]> = {
-  'Casual':     ['Casual', 'Weekend', 'Travel'],
-  'Formal':     ['Work/Office', 'Formal'],
-  'Party':      ['Party', 'Evening Out'],
-  'Date Night': ['Date Night', 'Evening Out'],
-  'Workout':    ['Workout'],
+  'Casual':   ['Casual'],
+  'Work':     ['Work'],
+  'Formal':   ['Formal'],
+  'Party':    ['Party'],
+  'Sports':   ['Sports'],
+  'Travel':   ['Travel'],
+  'Festive':  ['Festive'],
 };
 
 const COLOR_SIMILAR: Record<string, string[]> = {
@@ -137,17 +139,19 @@ const COLOR_PALETTE_OPTIONS = [
 
 // Subcategories excluded per occasion
 const OCCASION_EXCLUDED_SUBCATS: Record<string, string[]> = {
-  'Formal':     ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
-  'Party':      ['Joggers', 'Leggings', 'Hoodie'],
-  'Date Night': ['Shorts', 'Joggers', 'Leggings', 'Hoodie', 'T-Shirt', 'Tank Top'],
-  'Casual':     [],
-  'Workout':    [],
+  'Casual':   [],
+  'Work':     ['Shorts', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
+  'Formal':   ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
+  'Party':    ['Joggers', 'Leggings', 'Hoodie'],
+  'Sports':   [],
+  'Travel':   [],
+  'Festive':  ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
 };
 
-const WORKOUT_ALLOWED_SUBCATS = new Set([
-  'T-Shirt', 'Tank Top', 'Hoodie', 'Shorts', 'Leggings', 'Joggers', 'Sneakers',
+const SPORTS_ALLOWED_SUBCATS = new Set([
+  'T-Shirt', 'Tank Top', 'Hoodie', 'Shorts', 'Leggings', 'Joggers',
 ]);
-const WORKOUT_ALLOWED_CATS = new Set(['Tops', 'Bottoms', 'Shoes', 'Bags', 'Accessories']);
+const SPORTS_ALLOWED_CATS = new Set(['Tops', 'Bottoms', 'Outerwear']);
 
 function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
   if (!occasions.length) return true;
@@ -159,10 +163,10 @@ function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
 function itemSuitsOccasion(item: ClothingItem, occasions: string[]): boolean {
   if (!occasions.length) return true;
   for (const occ of occasions) {
-    if (occ === 'Workout') {
+    if (occ === 'Sports') {
       if (item.subCategory) {
-        if (!WORKOUT_ALLOWED_SUBCATS.has(item.subCategory)) return false;
-      } else if (!WORKOUT_ALLOWED_CATS.has(item.category)) {
+        if (!SPORTS_ALLOWED_SUBCATS.has(item.subCategory)) return false;
+      } else if (!SPORTS_ALLOWED_CATS.has(item.category)) {
         return false;
       }
     } else {
@@ -278,10 +282,7 @@ function buildOutfits(
   const tops      = buckets.top      ?? [];
   const bottoms   = buckets.bottom   ?? [];
   const dresses   = buckets.full     ?? [];
-  const shoes     = buckets.shoes    ?? [];
-  const bags      = buckets.bag      ?? [];
   const outerwear = buckets.outerwear ?? [];
-  const accessories = buckets.acc    ?? [];
 
   // ── Score and rank outfit combinations ──
   interface ScoredOutfit { pieces: ClothingItem[]; score: number; }
@@ -305,16 +306,6 @@ function buildOutfits(
       score += 15;
     }
 
-    // Color harmony with shoes
-    if (shoes.length && mainPieces.length) {
-      const shoeItem = pieces.find(p => p.category === 'Shoes');
-      if (shoeItem) {
-        const shoeHarmony = mainPieces.map(p =>
-          colorHarmonyScore(p.colors ?? [], shoeItem.colors ?? [])
-        );
-        score += (shoeHarmony.reduce((a, b) => a + b, 0) / shoeHarmony.length) * 10;
-      }
-    }
 
     // Formality coherence — penalize large mismatches
     const formalities = pieces.map(getFormality);
@@ -360,43 +351,19 @@ function buildOutfits(
 
   // Generate dress-based outfits
   for (const d of shuffle(dresses)) {
-    const shoeOptions = shuffle(shoes).slice(0, 3);
-    const bagOption = bags[0];
-    for (const shoe of shoeOptions.length ? shoeOptions : [null]) {
-      const pieces: ClothingItem[] = [d];
-      if (shoe) pieces.push(shoe);
-      if (bagOption) pieces.push(bagOption);
-      if (outerwear.length && Math.random() > 0.6) pieces.push(outerwear[0]);
-      tryAdd(pieces);
-    }
-    if (!shoeOptions.length) {
-      const pieces: ClothingItem[] = [d];
-      if (bagOption) pieces.push(bagOption);
-      tryAdd(pieces);
-    }
+    const pieces: ClothingItem[] = [d];
+    if (outerwear.length && Math.random() > 0.6) pieces.push(outerwear[0]);
+    tryAdd(pieces);
   }
 
-  // Generate top+bottom combos with variety in shoes
+  // Generate top+bottom combos
   for (const t of shuffle(tops)) {
     for (const b of shuffle(bottoms)) {
-      const shoeOptions = shuffle(shoes).slice(0, 2);
-      for (const shoe of shoeOptions.length ? shoeOptions : [null]) {
-        const pieces: ClothingItem[] = [t, b];
-        if (shoe) pieces.push(shoe);
-        if (bags.length) pieces.push(bags[Math.floor(Math.random() * bags.length)]);
-        if (outerwear.length && Math.random() > 0.7) {
-          pieces.push(outerwear[Math.floor(Math.random() * outerwear.length)]);
-        }
-        if (accessories.length && Math.random() > 0.7) {
-          pieces.push(accessories[Math.floor(Math.random() * accessories.length)]);
-        }
-        tryAdd(pieces);
+      const pieces: ClothingItem[] = [t, b];
+      if (outerwear.length && Math.random() > 0.7) {
+        pieces.push(outerwear[Math.floor(Math.random() * outerwear.length)]);
       }
-      if (!shoeOptions.length) {
-        const pieces: ClothingItem[] = [t, b];
-        if (bags.length) pieces.push(bags[0]);
-        tryAdd(pieces);
-      }
+      tryAdd(pieces);
     }
   }
 
@@ -712,13 +679,15 @@ export function OutfitRecommendationsSwipe({
   };
 
   const OCCASION_NAMES: Record<string, string[]> = {
-    'Casual':     ['Weekend Casual', 'Everyday Chic', 'Street Style', 'Fresh Look', 'Easy Everyday'],
-    'Formal':     ['Office Chic', 'Power Look', 'Smart Formal', 'Polished Style', 'Work Ready'],
-    'Party':      ['Party Ready', 'Night Out', 'Festive Look', 'Stand Out', 'Glam Up'],
-    'Date Night': ['Date Night Look', 'Romantic Vibes', 'Evening Elegance', 'Soft Glam', 'Night In Style'],
-    'Workout':    ['Active Look', 'Gym Ready', 'Sport Mode', 'Move & Groove', 'Fit & Fresh'],
+    'Casual':   ['Everyday Chic', 'Street Style', 'Fresh Look', 'Easy Everyday', 'Laid-back Look'],
+    'Work':     ['Office Chic', 'Power Look', 'Work Ready', 'Smart Style', 'Polished Look'],
+    'Formal':   ['Smart Formal', 'Polished Style', 'Elegant Look', 'Classic Combo', 'Refined Style'],
+    'Party':    ['Party Ready', 'Night Out', 'Stand Out', 'Glam Up', 'Bold & Bright'],
+    'Sports':   ['Active Look', 'Gym Ready', 'Sport Mode', 'Move & Groove', 'Fit & Fresh'],
+    'Travel':   ['Travel Ready', 'On-the-Go', 'Jet Set', 'Comfy Chic', 'Explorer Look'],
+    'Festive':  ['Festive Look', 'Celebration Style', 'Dressed Up', 'Holiday Glam', 'Special Occasion'],
   };
-  const DEFAULT_NAMES = ['Everyday Chic', 'Street Style', 'Weekend Casual', 'Smart Casual', 'Fresh Look'];
+  const DEFAULT_NAMES = ['Everyday Chic', 'Street Style', 'Smart Casual', 'Fresh Look', 'Easy Style'];
 
   const startQueue = (outfits: RecommendedOutfit[]) => {
     stateRef.current = { currentIdx: 0, queue: outfits, liked: [], phase: 'swiping' };

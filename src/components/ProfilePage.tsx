@@ -77,7 +77,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     },
     {
       q: 'What are the occasion filters?',
-      a: 'Occasion filters apply smart garment rules: Formal excludes shorts and T-shirts, Date Night excludes casual/sporty items, Workout only shows activewear, and Party excludes joggers and hoodies. These ensure recommendations match the dress code.',
+      a: 'Occasion filters apply smart garment rules: Formal and Festive exclude shorts, T-shirts, and casual items; Work excludes shorts, tank tops, and hoodies; Sports only shows activewear; and Party excludes joggers and hoodies. These ensure recommendations match the dress code.',
     },
     {
       q: 'How do I save or favourite an outfit?',

@@ -1,4 +1,4 @@
-export const CATEGORIES = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Accessories', 'Bags'] as const;
+export const CATEGORIES = ['Tops', 'Bottoms', 'Dresses', 'Outerwear'] as const;
 export type Category = typeof CATEGORIES[number];
 
 export const SUB_CATEGORIES: Record<string, string[]> = {
@@ -6,9 +6,6 @@ export const SUB_CATEGORIES: Record<string, string[]> = {
   Bottoms:     ['Jeans', 'Trousers', 'Skirt', 'Shorts', 'Leggings', 'Joggers'],
   Dresses:     ['Maxi', 'Mini', 'Midi', 'Cocktail', 'Evening', 'Casual'],
   Outerwear:   ['Jacket', 'Coat', 'Blazer', 'Vest', 'Parka', 'Trench'],
-  Shoes:       ['Sneakers', 'Heels', 'Flats', 'Boots', 'Sandals', 'Loafers'],
-  Accessories: ['Jewelry', 'Scarf', 'Hat', 'Belt', 'Sunglasses', 'Watch'],
-  Bags:        ['Handbag', 'Backpack', 'Tote', 'Clutch', 'Crossbody', 'Shoulder Bag'],
 };
 
 export const COLORS: { name: string; value: string }[] = [
@@ -30,14 +27,11 @@ export const COLORS: { name: string; value: string }[] = [
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
 
-export const OCCASIONS = [
-  'Work/Office', 'Casual', 'Date Night', 'Party', 'Formal',
-  'Workout', 'Beach/Pool', 'Travel', 'Weekend', 'Brunch', 'Evening Out', 'Outdoor',
-] as const;
+export const OCCASIONS = ['Casual', 'Work', 'Formal', 'Party', 'Sports', 'Travel', 'Festive'] as const;
 
-export const OUTFIT_OCCASIONS = ['Casual', 'Formal', 'Party', 'Date Night', 'Workout'] as const;
+export const OUTFIT_OCCASIONS = ['Casual', 'Work', 'Formal', 'Party', 'Sports', 'Travel', 'Festive'] as const;
 
-export type GarmentCategory = 'Tops' | 'Bottoms' | 'Dresses' | 'Shoes' | 'Bags' | 'Accessories';
+export type GarmentCategory = 'Tops' | 'Bottoms' | 'Dresses' | 'Outerwear';
 
 export interface GarmentItem {
   id: number;
@@ -62,25 +56,13 @@ export const GARMENTS: GarmentItem[] = [
   { id: 13, category: 'Dresses',     name: 'Little Black Dress',  image: 'https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=400' },
   { id: 14, category: 'Dresses',     name: 'Wrap Maxi Dress',     image: 'https://images.unsplash.com/photo-1496747611176-843222e1e57c?w=400' },
   { id: 15, category: 'Dresses',     name: 'Slip Dress',          image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=400' },
-  { id: 16, category: 'Shoes',       name: 'White Sneakers',      image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400' },
-  { id: 17, category: 'Shoes',       name: 'Strappy Heels',       image: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=400' },
-  { id: 18, category: 'Shoes',       name: 'Ankle Boots',         image: 'https://images.unsplash.com/photo-1512374382149-233c42b6a83b?w=400' },
-  { id: 19, category: 'Shoes',       name: 'Loafers',             image: 'https://images.unsplash.com/photo-1533867617858-e7b97e060509?w=400' },
-  { id: 20, category: 'Bags',        name: 'Pink Mini Bag',       image: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=400' },
-  { id: 21, category: 'Bags',        name: 'Leather Tote',        image: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400' },
-  { id: 22, category: 'Bags',        name: 'Crossbody Bag',       image: 'https://images.unsplash.com/photo-1566150905458-1bf1fc113f0d?w=400' },
-  { id: 23, category: 'Accessories', name: 'Pearl Necklace',      image: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=400' },
-  { id: 24, category: 'Accessories', name: 'Silk Scarf',          image: 'https://images.unsplash.com/photo-1601924994987-69e26d50dc26?w=400' },
-  { id: 25, category: 'Accessories', name: 'Sunglasses',          image: 'https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=400' },
 ];
 
 export interface GarmentSlot {
-  top?:    string;
-  bottom?: string;
-  full?:   string;
-  shoes?:  string;
-  bag?:    string;
-  acc?:    string;
+  top?:       string;
+  bottom?:    string;
+  full?:      string;
+  outerwear?: string;
 }
 
 export interface Outfit {
@@ -94,98 +76,79 @@ export interface Outfit {
 export const OUTFITS: Outfit[] = [
   {
     id: 1, name: 'Cool & Casual', category: 'Casual',
-    description: 'White Linen Blouse · Blue Denim Jeans · White Sneakers',
+    description: 'White Linen Blouse · Blue Denim Jeans',
     slots: {
       top:    'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=400',
       bottom: 'https://images.unsplash.com/photo-1542272604-787c3835535d?w=400',
-      shoes:  'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400',
     },
   },
   {
     id: 2, name: 'Party Ready', category: 'Party',
-    description: 'Floral Crop Top · Flowy Mini Skirt · Strappy Heels · Pink Mini Bag',
+    description: 'Floral Crop Top · Flowy Mini Skirt',
     slots: {
       top:    'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?w=400',
       bottom: 'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?w=400',
-      shoes:  'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=400',
-      bag:    'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=400',
     },
   },
   {
-    id: 3, name: 'Office Chic', category: 'Formal',
-    description: 'Classic Blazer · Wide-Leg Trousers · Loafers · Leather Tote',
+    id: 3, name: 'Office Chic', category: 'Work',
+    description: 'Classic Blazer · Wide-Leg Trousers',
     slots: {
       top:    'https://images.unsplash.com/photo-1591085686350-798c0f9faa7f?w=400',
       bottom: 'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=400',
-      shoes:  'https://images.unsplash.com/photo-1533867617858-e7b97e060509?w=400',
-      bag:    'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400',
     },
   },
   {
     id: 4, name: 'Street Style', category: 'Casual',
-    description: 'Striped Shirt · Cargo Pants · White Sneakers · Crossbody Bag',
+    description: 'Striped Shirt · Cargo Pants',
     slots: {
       top:    'https://images.unsplash.com/photo-1603252109303-2751441dd157?w=400',
       bottom: 'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=400',
-      shoes:  'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400',
-      bag:    'https://images.unsplash.com/photo-1566150905458-1bf1fc113f0d?w=400',
     },
   },
   {
-    id: 5, name: 'Summer Vibes', category: 'Casual',
-    description: 'Floral Sundress · Sandals · Pearl Necklace',
+    id: 5, name: 'Summer Vibes', category: 'Travel',
+    description: 'Floral Sundress',
     slots: {
-      full:  'https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=400',
-      shoes: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=400',
-      acc:   'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=400',
+      full: 'https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=400',
     },
   },
   {
     id: 6, name: 'Cozy Layers', category: 'Casual',
-    description: 'Cozy Knit Sweater · Pleated Midi Skirt · Ankle Boots',
+    description: 'Cozy Knit Sweater · Pleated Midi Skirt',
     slots: {
       top:    'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=400',
       bottom: 'https://images.unsplash.com/photo-1577900232427-18219b9166a0?w=400',
-      shoes:  'https://images.unsplash.com/photo-1512374382149-233c42b6a83b?w=400',
     },
   },
   {
-    id: 7, name: 'Date Night', category: 'Party',
-    description: 'Little Black Dress · Strappy Heels · Crossbody Bag · Silk Scarf',
+    id: 7, name: 'Festive Night', category: 'Festive',
+    description: 'Little Black Dress',
     slots: {
-      full:  'https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=400',
-      shoes: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=400',
-      bag:   'https://images.unsplash.com/photo-1566150905458-1bf1fc113f0d?w=400',
-      acc:   'https://images.unsplash.com/photo-1601924994987-69e26d50dc26?w=400',
+      full: 'https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=400',
     },
   },
   {
-    id: 8, name: 'Smart Casual', category: 'Formal',
-    description: 'White Linen Blouse · Wide-Leg Trousers · Loafers · Leather Tote',
+    id: 8, name: 'Smart Casual', category: 'Work',
+    description: 'White Linen Blouse · Wide-Leg Trousers',
     slots: {
       top:    'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=400',
       bottom: 'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=400',
-      shoes:  'https://images.unsplash.com/photo-1533867617858-e7b97e060509?w=400',
-      bag:    'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400',
     },
   },
   {
-    id: 9, name: 'Bohemian Dream', category: 'Casual',
-    description: 'Wrap Maxi Dress · Sandals · Silk Scarf',
+    id: 9, name: 'Bohemian Dream', category: 'Travel',
+    description: 'Wrap Maxi Dress',
     slots: {
-      full:  'https://images.unsplash.com/photo-1496747611176-843222e1e57c?w=400',
-      shoes: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=400',
-      acc:   'https://images.unsplash.com/photo-1601924994987-69e26d50dc26?w=400',
+      full: 'https://images.unsplash.com/photo-1496747611176-843222e1e57c?w=400',
     },
   },
   {
     id: 10, name: 'Power Look', category: 'Formal',
-    description: 'Leather Jacket · Blue Denim Jeans · Ankle Boots · Sunglasses',
+    description: 'Leather Jacket · Blue Denim Jeans',
     slots: {
       top:    'https://images.unsplash.com/photo-1551028719-00167b16eac5?w=400',
       bottom: 'https://images.unsplash.com/photo-1542272604-787c3835535d?w=400',
-      shoes:  'https://images.unsplash.com/photo-1512374382149-233c42b6a83b?w=400',
-      acc:    'https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=400',
     },
   },
 ];

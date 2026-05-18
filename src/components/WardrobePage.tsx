@@ -123,13 +123,13 @@ const CANVAS_H = 340;
 const CANVAS_W = width - 32;
 const CARD_W   = (width - 52) / 3;
 
-const CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Bags', 'Accessories'] as const;
+const CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear'] as const;
 type Cat = typeof CATS[number];
 
-type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear' | 'shoes' | 'bag' | 'acc';
+type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear';
 const CAT_SLOT: Record<string, SlotKey> = {
   Tops: 'top', Bottoms: 'bottom', Dresses: 'full',
-  Outerwear: 'outerwear', Shoes: 'shoes', Bags: 'bag', Accessories: 'acc',
+  Outerwear: 'outerwear',
 };
 
 // Default positions for each slot (centre x%, centre y% of canvas)
@@ -138,20 +138,14 @@ const SLOT_DEFAULTS: Record<SlotKey, { cx: number; cy: number; size: number }> =
   top:       { cx: 0.30, cy: 0.28, size: 140 },
   outerwear: { cx: 0.30, cy: 0.28, size: 150 },
   bottom:    { cx: 0.65, cy: 0.62, size: 140 },
-  shoes:     { cx: 0.22, cy: 0.82, size: 100 },
-  bag:       { cx: 0.78, cy: 0.80, size: 100 },
-  acc:       { cx: 0.50, cy: 0.12, size: 80  },
 };
 
 // Suggestion logic: given current slots, what to suggest next
 const SUGGESTIONS: Record<string, { cat: Cat; label: string }[]> = {
-  top:       [{ cat: 'Bottoms', label: 'Add bottoms' }, { cat: 'Outerwear', label: 'Layer up' }, { cat: 'Shoes', label: 'Add shoes' }],
-  bottom:    [{ cat: 'Tops', label: 'Add a top' }, { cat: 'Shoes', label: 'Add shoes' }],
-  full:      [{ cat: 'Shoes', label: 'Add shoes' }, { cat: 'Bags', label: 'Add a bag' }, { cat: 'Accessories', label: 'Accessorise' }],
-  outerwear: [{ cat: 'Bottoms', label: 'Add bottoms' }, { cat: 'Shoes', label: 'Add shoes' }],
-  shoes:     [{ cat: 'Bags', label: 'Add a bag' }],
-  bag:       [{ cat: 'Accessories', label: 'Accessorise' }],
-  acc:       [],
+  top:       [{ cat: 'Bottoms', label: 'Add bottoms' }, { cat: 'Outerwear', label: 'Layer up' }],
+  bottom:    [{ cat: 'Tops', label: 'Add a top' }, { cat: 'Outerwear', label: 'Layer up' }],
+  full:      [{ cat: 'Outerwear', label: 'Layer up' }],
+  outerwear: [{ cat: 'Bottoms', label: 'Add bottoms' }],
 };
 
 interface CanvasItem {
@@ -498,7 +492,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
                   >
                     {hasItem && <View style={styles.catDot} />}
                     <Text style={[styles.catPillTxt, active && styles.catPillTxtActive]}>
-                      {c === 'Accessories' ? 'Acc.' : c}
+                      {c}
                     </Text>
                     {catCount > 0 && (
                       <View style={[styles.catCount, active && styles.catCountActive]}>
@@ -620,7 +614,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
 
               <TextInput
                 value={outfitName} onChangeText={setOutfitName}
-                placeholder="e.g. Monday Vibes, Date Night…"
+                placeholder="e.g. Monday Vibes, Work Chic…"
                 placeholderTextColor="#9ca3af" style={styles.nameInput} autoFocus
               />
 
