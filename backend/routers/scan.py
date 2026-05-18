@@ -60,73 +60,96 @@ def _check_image_quality(image_bytes: bytes) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Person detection — checks if a human is present in the original image
-# Returns (person_detected: bool, message: str)
+# CLIP model loading (shared by person detection + classification)
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _check_for_person(image_bytes: bytes) -> tuple[bool, str]:
+_clip_model = None
+_clip_processor = None
+
+def _get_clip():
+    global _clip_model, _clip_processor
+    if _clip_model is None:
+        import os
+        os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+        os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+        os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
+        from transformers import CLIPModel, CLIPProcessor
+        import logging
+        logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+        model_name = "openai/clip-vit-base-patch32"
+        _clip_processor = CLIPProcessor.from_pretrained(model_name)
+        _clip_model = CLIPModel.from_pretrained(model_name)
+    return _clip_model, _clip_processor
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Image content check — person / non-clothing / clothing detection via CLIP
+# Returns (content_type: str, message: str)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _check_image_content(image_bytes: bytes) -> tuple[str, str]:
     """
-    Detect whether a person is present using skin-tone pixel analysis.
-    Downsamples to 256px wide for speed. If >=4% of pixels fall in broad
-    skin-tone ranges across multiple ethnicities, flags as person present.
+    Classify image content into: 'clothing', 'person', or 'non_clothing'.
+    Returns (result_type, error_message). If result_type == 'clothing', message is empty.
     """
     from PIL import Image
     import numpy as np
 
-    _bilinear = getattr(getattr(Image, "Resampling", None), "BILINEAR", None) or Image.BILINEAR
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        # Downsample for speed
-        scale = 256 / max(img.width, 1)
-        if scale < 1.0:
-            img = img.resize((int(img.width * scale), int(img.height * scale)), _bilinear)
     except Exception:
-        return False, ""
+        return "clothing", ""
 
-    arr = np.array(img).astype(np.float32)
-    h, w = arr.shape[:2]
-    total = h * w
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return "clothing", ""
 
-    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-    r_g = r - g
+    prompts = [
+        # Person prompts (indices 0-4)
+        "a person wearing clothes",
+        "a person modeling an outfit",
+        "a mirror selfie showing someone's body",
+        "a person's body without showing their face",
+        "someone taking a photo of themselves wearing clothing",
+        # Clothing-only prompts (indices 5-8)
+        "clothing laid flat on a surface",
+        "a piece of clothing on a hanger",
+        "a garment photographed alone without any person",
+        "a folded piece of clothing",
+        # Non-clothing prompts (indices 9-13)
+        "food or a meal on a plate",
+        "electronics or gadgets",
+        "furniture or home decor",
+        "an animal or pet",
+        "a random object that is not clothing",
+    ]
 
-    # Broad skin-tone heuristic in RGB covering light to dark skin tones
-    skin_mask = (
-        (r > 60) & (g > 40) & (b > 20) &
-        (r > g) & (r > b) &
-        (r_g > 8) & (r_g < 90) &
-        (r - b > 8) &
-        (r < 250)
-    )
-    skin_fraction = float(skin_mask.sum()) / total
+    inputs = processor(text=prompts, images=img, return_tensors="pt", padding=True)
 
-    if skin_fraction > 0.12:
-        skin_pixels = arr[skin_mask]  # shape (N, 3)
-        if skin_pixels.shape[0] > 0:
-            # Uniformity check: fabric/bedsheets have lower variation than real
-            # skin which includes face, hands, arms with natural color gradients.
-            channel_std = skin_pixels.std(axis=0)
-            avg_std = float(channel_std.mean())
-            if avg_std < 25.0:
-                return False, ""
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0]
+        probs = logits.softmax(dim=0).numpy()
 
-            # Spatial clustering check: real skin (face/hands) is concentrated
-            # in distinct regions, not spread uniformly across the image.
-            skin_rows = np.where(skin_mask)[0]
-            skin_cols = np.where(skin_mask)[1]
-            row_span = (skin_rows.max() - skin_rows.min()) / max(h, 1)
-            col_span = (skin_cols.max() - skin_cols.min()) / max(w, 1)
-            # If skin-tone pixels span >80% of both dimensions, it's likely
-            # a warm-toned surface (bed/fabric), not a person.
-            if row_span > 0.8 and col_span > 0.8:
-                return False, ""
+    person_score = float(probs[0:5].sum())
+    clothing_score = float(probs[5:9].sum())
+    non_clothing_score = float(probs[9:14].sum())
 
-        return True, (
+    if person_score > clothing_score and person_score > non_clothing_score:
+        return "person", (
             "This photo appears to contain a person wearing the clothing. "
             "Please upload a photo of the item on its own (e.g. laid flat or on a hanger)."
         )
 
-    return False, ""
+    if non_clothing_score > clothing_score:
+        return "non_clothing", (
+            "This doesn't appear to be a clothing item. "
+            "Please upload a photo of a garment (e.g. shirt, pants, dress, jacket)."
+        )
+
+    return "clothing", ""
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -287,12 +310,24 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
 # Background removal  (rembg — local ONNX model, no API)
 # ─────────────────────────────────────────────────────────────────────────────
 
+_rembg_session = None
+
 def _remove_background(image_bytes: bytes) -> bytes:
+    global _rembg_session
     from rembg import remove, new_session
     from PIL import Image
 
-    session = new_session("u2net")
-    result = remove(image_bytes, session=session)
+    if _rembg_session is None:
+        _rembg_session = new_session("isnet-general-use")
+
+    result = remove(
+        image_bytes,
+        session=_rembg_session,
+        alpha_matting=True,
+        alpha_matting_foreground_threshold=270,
+        alpha_matting_background_threshold=20,
+        alpha_matting_erode_size=10,
+    )
     img = Image.open(io.BytesIO(result)).convert("RGBA")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -382,9 +417,6 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
 # CLIP-based category classification (local model, zero-shot)
 # ─────────────────────────────────────────────────────────────────────────────
 
-_clip_model = None
-_clip_processor = None
-
 _CLIP_LABELS = [
     # (text prompt, category, subcategory)
     ("a t-shirt", "Tops", "T-Shirt"),
@@ -404,15 +436,6 @@ _CLIP_LABELS = [
     ("a coat or long overcoat", "Outerwear", "Coat"),
     ("a blazer or suit jacket", "Outerwear", "Blazer"),
 ]
-
-def _get_clip():
-    global _clip_model, _clip_processor
-    if _clip_model is None:
-        from transformers import CLIPModel, CLIPProcessor
-        model_name = "openai/clip-vit-base-patch32"
-        _clip_processor = CLIPProcessor.from_pretrained(model_name)
-        _clip_model = CLIPModel.from_pretrained(model_name)
-    return _clip_model, _clip_processor
 
 
 def _classify_category(image_bytes: bytes) -> tuple[str, str]:
@@ -511,26 +534,51 @@ def _infer_seasons(colors: list[str]) -> list[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Occasion inference
+# Occasion detection via CLIP
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _infer_occasions(category: str, colors: list[str]) -> list[str]:
-    formal_colors = {"Black", "Navy", "Gray", "White"}
-    casual_colors = {"Blue", "Green", "Pink", "Yellow", "Orange", "Teal"}
+_OCCASION_PROMPTS = [
+    ("clothing suitable for casual everyday wear", "Casual"),
+    ("clothing suitable for the office or a formal event", "Formal"),
+    ("clothing suitable for a party or night out", "Party"),
+    ("clothing suitable for a romantic date night", "Date Night"),
+    ("athletic or workout clothing", "Workout"),
+]
 
-    occasions: set[str] = {"Casual"}
+def _infer_occasions(image_bytes: bytes) -> list[str]:
+    """Use CLIP to detect which occasions a garment suits. Returns multiple."""
+    from PIL import Image
+    import numpy as np
 
-    if category in {"Outerwear"} or any(c in formal_colors for c in colors):
-        occasions.add("Formal")
-        occasions.add("Work/Office")
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[3])
+        img_rgb = background
+    except Exception:
+        return ["Casual"]
 
-    if any(c in casual_colors for c in colors):
-        occasions.add("Casual")
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return ["Casual"]
 
-    if category == "Dresses":
-        occasions.update({"Party", "Casual", "Date Night"})
+    prompts = [p[0] for p in _OCCASION_PROMPTS]
+    inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
 
-    return sorted(occasions)
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0]
+        probs = logits.softmax(dim=0).numpy()
+
+    # Pick all occasions with probability > 0.12 (garment can suit multiple)
+    occasions = []
+    for i, prob in enumerate(probs):
+        if float(prob) > 0.12:
+            occasions.append(_OCCASION_PROMPTS[i][1])
+
+    return occasions if occasions else ["Casual"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -542,7 +590,7 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
     category, sub_category = _classify_category(image_bytes)
     pattern  = _detect_pattern(image_bytes)
     seasons  = _infer_seasons(colors)
-    occasions = _infer_occasions(category, colors)
+    occasions = _infer_occasions(image_bytes)
 
     primary_color = colors[0] if colors else "Unknown"
     name = f"{primary_color} {sub_category}".strip() if sub_category else ""
@@ -785,15 +833,15 @@ async def add_and_analyze(
             "visibilityMessage": quality["issues"][0] if quality["issues"] else "Image quality too low.",
         }
 
-    # 1. Check for person in the original (pre-bg-removal) image
-    person_detected, person_msg = _check_for_person(image_bytes)
-    if person_detected:
+    # 1. Check image content: person, non-clothing, or clothing
+    content_type, content_msg = _check_image_content(image_bytes)
+    if content_type != "clothing":
         return {
             "success": True,
             "quality": quality,
             "item": {},
             "visibilityOk": False,
-            "visibilityMessage": person_msg,
+            "visibilityMessage": content_msg,
         }
 
     # Run bg removal for shape-based checks and classification
@@ -818,6 +866,7 @@ async def add_and_analyze(
 
     colors = _extract_colors(processed_bytes, n=3)
     category, sub_category = _classify_category(processed_bytes)
+    occasions = _infer_occasions(processed_bytes)
     primary_color = colors[0] if colors else "Unknown"
 
     item = {
@@ -825,6 +874,7 @@ async def add_and_analyze(
         "category": category,
         "subCategory": sub_category,
         "colors": colors,
+        "occasions": occasions,
     }
 
     return {

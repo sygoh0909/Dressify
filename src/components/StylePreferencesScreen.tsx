@@ -13,16 +13,10 @@ interface StylePreferencesScreenProps {
 const styleOptions = [
   { id: 'casual', name: 'Casual', emoji: '👕', description: 'Relaxed & comfortable everyday wear' },
   { id: 'formal', name: 'Formal', emoji: '👔', description: 'Professional & polished looks' },
-  { id: 'bohemian', name: 'Bohemian', emoji: '🌸', description: 'Free-spirited & artsy vibes' },
   { id: 'minimalist', name: 'Minimalist', emoji: '⚪', description: 'Clean lines & simple elegance' },
-  { id: 'vintage', name: 'Vintage', emoji: '🕰️', description: 'Retro & timeless pieces' },
   { id: 'streetwear', name: 'Streetwear', emoji: '🎨', description: 'Urban & trendy styles' },
   { id: 'romantic', name: 'Romantic', emoji: '💐', description: 'Soft, feminine & dreamy' },
   { id: 'sporty', name: 'Sporty', emoji: '⚡', description: 'Athletic & active lifestyle' },
-  { id: 'edgy', name: 'Edgy', emoji: '🖤', description: 'Bold & daring fashion' },
-  { id: 'preppy', name: 'Preppy', emoji: '🎀', description: 'Classic & collegiate style' },
-  { id: 'glamorous', name: 'Glamorous', emoji: '✨', description: 'Luxe & eye-catching outfits' },
-  { id: 'eclectic', name: 'Eclectic', emoji: '🌈', description: 'Mix & match everything' },
 ];
 
 const colorOptions = [

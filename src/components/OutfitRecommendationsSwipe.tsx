@@ -110,16 +110,10 @@ const SUBTYPE_FORMALITY: Record<string, number> = {
 const STYLE_SUBTYPES: Record<string, string[]> = {
   'casual':     ['T-Shirt', 'Jeans', 'Sneakers', 'Hoodie', 'Shorts', 'Backpack', 'Crossbody', 'Sandals', 'Tank Top'],
   'formal':     ['Blouse', 'Trousers', 'Blazer', 'Heels', 'Loafers', 'Handbag', 'Shirt', 'Coat', 'Clutch'],
-  'bohemian':   ['Maxi', 'Cardigan', 'Sandals', 'Skirt', 'Tote', 'Scarf', 'Flats'],
   'minimalist': ['Shirt', 'Trousers', 'Flats', 'Tote', 'Coat', 'Loafers', 'Midi'],
-  'vintage':    ['Blouse', 'Skirt', 'Midi', 'Boots', 'Cardigan', 'Scarf', 'Handbag'],
   'streetwear': ['T-Shirt', 'Hoodie', 'Sneakers', 'Joggers', 'Jacket', 'Backpack', 'Shorts'],
   'romantic':   ['Blouse', 'Skirt', 'Midi', 'Heels', 'Flats', 'Mini', 'Maxi', 'Clutch'],
   'sporty':     ['T-Shirt', 'Tank Top', 'Leggings', 'Joggers', 'Sneakers', 'Shorts', 'Hoodie'],
-  'edgy':       ['Jacket', 'Boots', 'Jeans', 'T-Shirt', 'Mini', 'Crossbody'],
-  'preppy':     ['Shirt', 'Blazer', 'Trousers', 'Loafers', 'Skirt', 'Cardigan', 'Tote'],
-  'glamorous':  ['Cocktail', 'Evening', 'Heels', 'Clutch', 'Mini', 'Blouse', 'Handbag'],
-  'eclectic':   ['Maxi', 'Jacket', 'Boots', 'Scarf', 'Skirt', 'Crossbody'],
 };
 
 // Color palette mapping — from preference palette IDs to actual color names
@@ -131,6 +125,15 @@ const PALETTE_COLORS: Record<string, string[]> = {
   'monochrome':   ['Black', 'White', 'Gray'],
   'bright':       ['Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'],
 };
+
+const COLOR_PALETTE_OPTIONS = [
+  { id: 'neutrals', name: 'Neutrals', colors: ['#f5f5dc', '#d2b48c', '#8b7355', '#2f2f2f'] },
+  { id: 'pastels', name: 'Pastels', colors: ['#ffd1dc', '#b4e7ce', '#c7ceea', '#ffe4b5'] },
+  { id: 'jewel-tones', name: 'Jewel Tones', colors: ['#50c878', '#702963', '#0f52ba', '#e0115f'] },
+  { id: 'earth-tones', name: 'Earth Tones', colors: ['#8b4513', '#cd853f', '#556b2f', '#a0522d'] },
+  { id: 'monochrome', name: 'Monochrome', colors: ['#000000', '#ffffff', '#808080', '#d3d3d3'] },
+  { id: 'bright', name: 'Bright & Bold', colors: ['#ff1493', '#ffa500', '#00ff00', '#00bfff'] },
+];
 
 // Subcategories excluded per occasion
 const OCCASION_EXCLUDED_SUBCATS: Record<string, string[]> = {
@@ -642,7 +645,6 @@ export function OutfitRecommendationsSwipe({
     }).catch(() => {});
     getUserPreferences().then(prefs => {
       setUserPrefs(prefs);
-      if (prefs.styles.length) setSelStyles(prefs.styles);
     }).catch(() => {});
   }, []);
 
@@ -731,7 +733,9 @@ export function OutfitRecommendationsSwipe({
       styles: selStyles.length ? selStyles : userPrefs.styles,
       colors: userPrefs.colors,
     };
-    const result = buildOutfits(clothingItems, selOccasions, selColors, effectivePrefs);
+    // Expand palette IDs to actual colour names for filtering
+    const expandedColors = selColors.flatMap(id => PALETTE_COLORS[id] ?? []);
+    const result = buildOutfits(clothingItems, selOccasions, expandedColors, effectivePrefs);
     if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
     if (result.noColorMatch) {
       setFilterWarning({ type: 'color', suggested: result.suggestedColors });
@@ -817,7 +821,7 @@ export function OutfitRecommendationsSwipe({
                 <>
                   <Text style={s.filterWarnTitle}>No matching items found</Text>
                   <Text style={s.filterWarnSub}>
-                    None of your wardrobe items are tagged with {selColors.join(', ')}.
+                    None of your wardrobe items match the selected colour palette.
                   </Text>
                   {filterWarning.suggested.length > 0 && (
                     <>
@@ -827,10 +831,11 @@ export function OutfitRecommendationsSwipe({
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                         {filterWarning.suggested.map(c => {
                           const col = COLORS.find(x => x.name === c);
+                          const matchingPalette = Object.entries(PALETTE_COLORS).find(([, colors]) => colors.includes(c))?.[0];
                           return (
                             <TouchableOpacity
                               key={c}
-                              onPress={() => { setSelColors([c]); setFilterWarning(null); }}
+                              onPress={() => { if (matchingPalette) { setSelColors([matchingPalette]); } setFilterWarning(null); }}
                               style={s.filterWarnChip}
                               activeOpacity={0.8}
                             >
@@ -889,7 +894,7 @@ export function OutfitRecommendationsSwipe({
 
           <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Style (optional)</Text>
           <View style={s.chipRow}>
-            {(['casual', 'formal', 'bohemian', 'minimalist', 'streetwear', 'romantic', 'sporty', 'edgy', 'preppy', 'glamorous'] as const).map(st => {
+            {(['casual', 'formal', 'minimalist', 'streetwear', 'romantic', 'sporty'] as const).map(st => {
               const active = selStyles.includes(st);
               const label = st.charAt(0).toUpperCase() + st.slice(1);
               return (
@@ -902,29 +907,26 @@ export function OutfitRecommendationsSwipe({
             })}
           </View>
 
-          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Colour Preference (optional)</Text>
+          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Colour Palette (optional)</Text>
           <View style={s.colorFilterRow}>
-            {COLORS.map(c => {
-              const active = selColors.includes(c.name);
+            {COLOR_PALETTE_OPTIONS.map(p => {
+              const active = selColors.includes(p.id);
               return (
                 <TouchableOpacity
-                  key={c.name}
-                  onPress={() => toggle(selColors, setSelColors, c.name)}
+                  key={p.id}
+                  onPress={() => toggle(selColors, setSelColors, p.id)}
                   style={s.colorFilterItem}
                   activeOpacity={0.8}
                 >
                   <View style={[
-                    s.colorFilterCircle,
-                    { backgroundColor: c.value, borderColor: c.value === '#FFFFFF' ? '#e5e7eb' : c.value },
-                    active && s.colorFilterCircleActive,
+                    s.paletteSwatchRow,
+                    active && s.paletteSwatchRowActive,
                   ]}>
-                    {active && (
-                      <View style={s.colorFilterCheck}>
-                        <Text style={{ color: c.value === '#FFFFFF' || c.value === '#FBBF24' ? '#374151' : 'white', fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold' }}>✓</Text>
-                      </View>
-                    )}
+                    {p.colors.map((hex, i) => (
+                      <View key={i} style={[s.paletteDot, { backgroundColor: hex }]} />
+                    ))}
                   </View>
-                  <Text style={[s.colorFilterLabel, active && s.colorFilterLabelActive]} numberOfLines={1}>{c.name}</Text>
+                  <Text style={[s.colorFilterLabel, active && s.colorFilterLabelActive]} numberOfLines={1}>{p.name}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -1231,17 +1233,17 @@ const s = StyleSheet.create({
   },
   changeFiltersTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
 
-  colorFilterRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  colorFilterItem: { alignItems: 'center', gap: 4, width: (width - 48 - 60) / 7 },
-  colorFilterCircle: {
-    width: 34, height: 34, borderRadius: 17, borderWidth: 2,
-    alignItems: 'center', justifyContent: 'center',
+  colorFilterRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  colorFilterItem: { alignItems: 'center', gap: 4, width: (width - 48 - 36) / 3 },
+  paletteSwatchRow: {
+    flexDirection: 'row', gap: 3, paddingVertical: 8, paddingHorizontal: 10,
+    borderRadius: 12, borderWidth: 2, borderColor: '#e5e7eb', backgroundColor: '#fafafa',
   },
-  colorFilterCircleActive: {
-    borderWidth: 3, borderColor: '#374151',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.18, shadowRadius: 4, elevation: 4,
+  paletteSwatchRowActive: {
+    borderColor: '#374151', backgroundColor: '#f3f4f6',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 4, elevation: 3,
   },
-  colorFilterCheck: { alignItems: 'center', justifyContent: 'center' },
-  colorFilterLabel: { fontSize: 8, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
+  paletteDot: { width: 16, height: 16, borderRadius: 8 },
+  colorFilterLabel: { fontSize: 10, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
   colorFilterLabelActive: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold' },
 });

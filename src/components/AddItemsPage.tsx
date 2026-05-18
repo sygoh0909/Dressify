@@ -8,7 +8,7 @@ import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown
 import * as ImagePicker from 'expo-image-picker';
 import { API_BASE_URL, uploadClothingImage, removeBgFromUrl } from '../services/api';
 import { supabase } from '../services/supabase';
-import { CATEGORIES, SUB_CATEGORIES, COLORS, OCCASIONS } from '../constants/wardrobe';
+import { CATEGORIES, SUB_CATEGORIES, COLORS, OUTFIT_OCCASIONS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
 const { width } = Dimensions.get('window');
@@ -280,7 +280,7 @@ function BatchReviewScreen({
             subCategory: result.item.subCategory && detected && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)
               ? result.item.subCategory : '',
             colors: result.item.colors?.filter(c => COLORS.some(col => col.name === c)) ?? [],
-            occasions: result.item.occasions?.filter((o: string) => OCCASIONS.includes(o as any)) ?? [],
+            occasions: result.item.occasions?.filter((o: string) => OUTFIT_OCCASIONS.includes(o as any)) ?? [],
             expanded: !detected, // auto-expand if category not detected
           }));
         })
@@ -480,6 +480,7 @@ function SingleAddPage({
   const [personDetected, setPersonDetected] = useState(false);
   const [multiItemDetected, setMultiItemDetected] = useState(false);
   const [croppingDetected, setCroppingDetected] = useState(false);
+  const [nonClothingDetected, setNonClothingDetected] = useState(false);
   const [qualityIssues, setQualityIssues] = useState<string[]>([]);
 
   useEffect(() => {
@@ -511,18 +512,25 @@ function SingleAddPage({
     setPersonDetected(false);
     setMultiItemDetected(false);
     setCroppingDetected(false);
+    setNonClothingDetected(false);
     setQualityIssues([]);
     try {
       const result = await analyzeImage(uri);
       const msg = result.visibilityMessage?.toLowerCase() ?? '';
 
       if (!result.visibilityOk && result.visibilityMessage) {
-        const hasPerson = msg.includes('person') || msg.includes('wearing') || msg.includes('skin');
-        const hasMulti  = msg.includes('more than one') || msg.includes('multiple');
-        const hasCrop   = msg.includes('cut off') || msg.includes('cropped') || msg.includes('step back');
+        const hasPerson      = msg.includes('person') || msg.includes('wearing');
+        const hasMulti       = msg.includes('more than one') || msg.includes('multiple');
+        const hasCrop        = msg.includes('cut off') || msg.includes('cropped') || msg.includes('step back');
+        const hasNonClothing = msg.includes('not') && msg.includes('clothing item');
 
         if (hasPerson) {
           setPersonDetected(true);
+          setVisibilityWarning(result.visibilityMessage);
+          return;
+        }
+        if (hasNonClothing) {
+          setNonClothingDetected(true);
           setVisibilityWarning(result.visibilityMessage);
           return;
         }
@@ -537,7 +545,6 @@ function SingleAddPage({
           return;
         }
 
-        // No clothing detected — show as blocking error
         setVisibilityWarning(result.visibilityMessage);
         return;
       }
@@ -556,7 +563,7 @@ function SingleAddPage({
         if (result.item.subCategory && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)) {
           setSubCategory(result.item.subCategory);
         }
-        if (result.item.occasions?.length) setSelOccasions(result.item.occasions.filter((o: string) => OCCASIONS.includes(o as any)));
+        if (result.item.occasions?.length) setSelOccasions(result.item.occasions.filter((o: string) => OUTFIT_OCCASIONS.includes(o as any)));
       }
     } catch (err: any) {
       const isNetwork = err.name === 'AbortError' || err.message?.includes('Network') || err.message?.includes('fetch');
@@ -649,7 +656,7 @@ function SingleAddPage({
   };
 
   const canSave = name.trim().length > 0 && category.length > 0 && !saving && !bgRemoving
-    && !personDetected && !multiItemDetected && !croppingDetected;
+    && !personDetected && !multiItemDetected && !croppingDetected && !nonClothingDetected;
 
   return (
     <View style={s.root}>
@@ -741,7 +748,24 @@ function SingleAddPage({
               </View>
             </View>
           )}
-          {!detecting && visibilityWarning && !personDetected && !multiItemDetected && !croppingDetected && (
+          {!detecting && nonClothingDetected && visibilityWarning && (
+            <View style={[s.banner, s.bannerError]}>
+              <AlertCircle size={16} color="#ef4444" />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[s.bannerTxt, { color: '#ef4444', fontFamily: 'PlusJakartaSans_700Bold' }]}>
+                  Not a clothing item
+                </Text>
+                <Text style={[s.bannerTxt, { color: '#ef4444' }]}>
+                  Please upload a photo of a garment (e.g. shirt, pants, dress, jacket).
+                </Text>
+                <TouchableOpacity onPress={handleRetakePhoto} style={s.reuploadBtn} activeOpacity={0.85}>
+                  <RefreshCw size={12} color="white" />
+                  <Text style={s.reuploadBtnTxt}>Re-upload Photo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {!detecting && visibilityWarning && !personDetected && !multiItemDetected && !croppingDetected && !nonClothingDetected && (
             <View style={[s.banner, s.bannerError]}>
               <AlertCircle size={16} color="#ef4444" />
               <View style={{ flex: 1, gap: 8 }}>
@@ -842,7 +866,7 @@ function SingleAddPage({
           <View style={s.section}>
             <Text style={s.sectionLabel}>Occasion</Text>
             <View style={s.chipRow}>
-              {OCCASIONS.map(oc => {
+              {OUTFIT_OCCASIONS.map(oc => {
                 const active = selOccasions.includes(oc);
                 return (
                   <TouchableOpacity key={oc} onPress={() => toggle(selOccasions, setSelOccasions, oc)} activeOpacity={0.8}>

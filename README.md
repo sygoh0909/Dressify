@@ -21,7 +21,7 @@ A React Native mobile app for managing your wardrobe, building outfits, and plan
 
 ## Overview
 
-Dressify lets users digitise their wardrobe by photographing clothing items, then uses on-device AI (YOLOv8 object detection + shape-based classification) to automatically detect the category, name, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
+Dressify lets users digitise their wardrobe by photographing clothing items, then uses on-device AI (CLIP zero-shot classification + ISNet background removal) to automatically detect the category, sub-category, occasion, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
 
 ---
 
@@ -30,22 +30,23 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | Feature | Description |
 |---|---|
 | **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes |
-| **AI item detection** | YOLOv8-nano person/object detection rejects non-clothing photos; shape-based classification auto-detects category, sub-category, and colours from silhouette analysis |
+| **AI item detection** | CLIP (openai/clip-vit-base-patch32) zero-shot classification detects category, sub-category, and occasion; K-means colour extraction identifies dominant colours |
 | **Image quality checks** | Automatic blur, brightness, exposure, and resolution scoring — low-quality photos are rejected with actionable feedback |
-| **Background removal** | Local rembg (U2Net ONNX) removes backgrounds for clean, transparent PNGs |
-| **Person detection** | YOLOv8-nano detects people at 35%+ confidence and shows a friendly prompt to retake with clothing only |
-| **Non-clothing object rejection** | Detects vehicles, animals, furniture, electronics, food, and sports equipment — only accepts clothing photos |
+| **Background removal** | Local rembg (ISNet-general-use) with alpha matting removes backgrounds while preserving fine details like sleeves, lace, and thin straps |
+| **Person detection** | CLIP-based content classification detects people (including mirror selfies and body shots without visible face) and prompts retake with clothing only |
+| **Non-clothing object rejection** | CLIP detects food, electronics, furniture, animals, and random objects — only accepts clothing photos |
 | **Multi-item detection** | After bg removal, vertical alpha gap analysis detects when multiple garments are in one photo and prompts to photograph one at a time |
 | **Garment visibility check** | Checks coverage (min 8%), edge cropping (top/bottom/sides), and garment size — warns if item is cut off or too distant |
-| **Shape-based classification** | Analyses bounding box aspect ratio, vertical centre of mass, silhouette width variance, flare ratio, texture, and brightness to classify into 7 categories and 40+ sub-categories |
+| **CLIP classification** | Zero-shot image-text matching classifies garments into 4 main categories (Tops, Bottoms, Dresses, Outerwear) with 16 sub-categories; returns empty for low confidence so users can pick manually |
 | **Colour extraction** | K-means clustering (k=3) on opaque garment pixels, mapped to 16 named colours |
 | **Pattern detection** | Detects Solid, Striped, Floral, Graphic, or Patterned via channel/row/col variance |
-| **Season & occasion inference** | Automatic season and occasion tagging based on detected colours and category |
+| **Occasion detection** | CLIP-based occasion inference detects suitable occasions (Casual, Formal, Party, Date Night, Workout) from the garment's visual style |
+| **Season inference** | Automatic season tagging based on detected colours |
 | **Batch upload** | Select up to 20 photos at once; each is analysed in parallel and reviewed before saving |
 | **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits; bg-removed images cached across sessions |
 | **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference |
 | **Occasion-aware filtering** | Hard garment-type exclusion rules: Formal excludes shorts/T-shirts; Date Night excludes casual/sporty; Workout whitelists activewear only |
-| **Colour preference filter** | Pick a colour swatch before generating; if no match, similar colours in your wardrobe are suggested as tap-to-select chips |
+| **Colour palette filter** | Pick a colour palette (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) before generating; if no match, similar colours are suggested |
 | **Style preference integration** | User's saved style preferences (from onboarding or profile) influence outfit scoring via subtype affinity mapping |
 | **Colour harmony scoring** | Outfit pairs scored on neutral pairing, complementary harmony, and similar-colour matching |
 | **Formality matching** | Subtype-level formality scores (0–4 scale) ensure outfit pieces are at compatible dress levels |
@@ -73,7 +74,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Database** | Supabase (Postgres) — wardrobe items, saved outfits, favourites, calendar events, user preferences |
 | **Storage** | Supabase Storage bucket `wardrobe-images` for clothing photos |
 | **Local persistence** | `@react-native-async-storage/async-storage` for session flags + wardrobe cache |
-| **AI / detection** | YOLOv8-nano (ONNX) for person/object detection; rembg (U2Net) for background removal; NumPy/Pillow for shape classification |
+| **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (ISNet-general-use + alpha matting) for background removal; NumPy/Pillow for colour extraction |
 | **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network) |
 | **Image picking** | `expo-image-picker` — camera and gallery, single and multi-select |
 | **Fonts** | Plus Jakarta Sans (400, 500, 600, 700) via `@expo-google-fonts` |
@@ -146,7 +147,7 @@ The entry screen shown to unauthenticated users. Contains the Dressify logo card
 
 ### StylePreferencesScreen
 A two-step onboarding flow shown once per user after the first login.
-- **Step 1** — Select one or more style archetypes (Casual, Formal, Bohemian, Minimalist, Streetwear, Vintage, Romantic, Sporty, Edgy, Preppy, Glamorous, Eclectic)
+- **Step 1** — Select one or more style archetypes (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty)
 - **Step 2** — Select preferred colour palettes (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold)
 
 Progress is tracked with a gradient progress bar. Completion is stored per-user in AsyncStorage via `markStylePrefsSeen(userId)` so it never shows again for that user on that device. Preferences are also saved to Supabase for server-side persistence.
@@ -173,11 +174,12 @@ Handles both adding and editing a single item, and the batch review flow.
 **Single mode** — displays the selected photo and immediately:
 1. Calls the backend `/scan/add-and-analyze` which runs the full detection pipeline:
    - Image quality check (blur, brightness, resolution, colour variance)
-   - YOLOv8-nano person/object detection (rejects people, animals, vehicles, etc.)
-   - Background removal (rembg U2Net)
+   - CLIP content classification (rejects people, mirror selfies, non-clothing objects)
+   - Background removal (rembg ISNet + alpha matting)
    - Multi-item detection (vertical alpha gap analysis)
    - Garment visibility check (coverage, cropping, size)
-   - Shape-based category classification (aspect ratio, flare, texture, centre of mass)
+   - CLIP zero-shot category classification (Tops, Bottoms, Dresses, Outerwear + sub-categories)
+   - CLIP occasion detection (Casual, Formal, Party, Date Night, Workout)
    - Colour extraction (K-means clustering)
 2. Simultaneously calls `/scan/remove-bg-from-url` to get a transparent PNG for storage
 
@@ -208,13 +210,14 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 - Style affinity (user's saved style preferences boost matching subtypes)
 - Palette preference (user's colour palettes boost items in preferred colour families)
 
-**Filter phase** — choose an occasion and/or colour preference before generating:
-- **Occasion filter** (Casual, Formal, Party, Date Night, Workout) — applies garment-type exclusion rules regardless of user-applied item tags:
+**Filter phase** — choose an occasion, style, and/or colour palette before generating. All filters are optional — if nothing is selected, saved user preferences (from profile/onboarding) are used for soft scoring:
+- **Occasion filter** (Casual, Formal, Party, Date Night, Workout) — applies garment-type exclusion rules:
   - Formal: excludes Shorts, T-Shirt, Tank Top, Hoodie, Joggers, Leggings
   - Date Night: excludes Shorts, Joggers, Leggings, Hoodie, T-Shirt, Tank Top
   - Party: excludes Joggers, Leggings, Hoodie
   - Workout: whitelist only — T-Shirt, Tank Top, Hoodie, Shorts, Leggings, Joggers, Sneakers
-- **Colour preference** — swatch picker for 14 colours; if fewer than 2 matching items exist, generation is blocked and similar colours found in the wardrobe are suggested as chips to tap
+- **Style filter** (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) — boosts items matching the style's subtype affinity
+- **Colour palette filter** (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) — filters items by colour family; if no match, similar colours are suggested
 
 **Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites via Supabase); swipe left or tap X to skip. Up to 8 outfits are generated per session.
 
@@ -235,7 +238,7 @@ Shows the user's avatar, display name, and email. The avatar is tappable — pic
 Three stat cards show wardrobe item count, saved outfit count, and favourite count. Tapping Outfits or Favourites opens a list modal with view-detail and delete options.
 
 **Preferences section:**
-- **Style Preferences** — opens a full modal to view/edit style types (12 options) and colour palettes (6 palettes with swatch previews); saves directly to Supabase
+- **Style Preferences** — opens a full modal to view/edit style types (6 options: Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) and colour palettes (6 palettes with swatch previews); saves directly to Supabase
 - **Notifications** — toggle switch (UI only)
 
 **Account section:**
@@ -340,7 +343,7 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
   image: string            // public URL in Supabase Storage
   colors?: string[]        // array of colour names from COLORS
   seasons?: string[]
-  occasions?: string[]     // array from OCCASIONS
+  occasions?: string[]     // array from OUTFIT_OCCASIONS (Casual, Formal, Party, Date Night, Workout)
   notes?: string
   createdAt?: string
 }
@@ -379,7 +382,7 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
 
 ```typescript
 {
-  styles: string[]          // e.g. ['casual', 'minimalist', 'streetwear']
+  styles: string[]          // e.g. ['casual', 'minimalist', 'streetwear'] (from 6 options)
   colors: string[]          // e.g. ['neutrals', 'pastels']
 }
 ```
@@ -401,13 +404,11 @@ All wardrobe-domain constants live in `src/constants/wardrobe.ts`.
 - Accessories: Jewelry, Scarf, Hat, Belt, Sunglasses, Watch
 - Bags: Handbag, Backpack, Tote, Clutch, Crossbody, Shoulder Bag
 
-**Colours** (16): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender, Teal, Cream
+**Colours** (14): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender
 
-**Occasions** (12): Work/Office, Casual, Date Night, Party, Formal, Workout, Beach/Pool, Travel, Weekend, Brunch, Evening Out, Outdoor
+**Occasions** (5): Casual, Formal, Party, Date Night, Workout — used consistently across detection, item tagging, and recommendation filters
 
-**Outfit Occasions** (5, used in recommendations filter): Casual, Formal, Party, Date Night, Workout
-
-**Style Archetypes** (12): Casual, Formal, Bohemian, Minimalist, Vintage, Streetwear, Romantic, Sporty, Edgy, Preppy, Glamorous, Eclectic
+**Style Archetypes** (6): Casual, Formal, Minimalist, Streetwear, Romantic, Sporty
 
 **Colour Palettes** (6): Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold
 
@@ -438,9 +439,10 @@ pip install -r requirements.txt
 
 Key Python dependencies:
 - `fastapi` + `uvicorn` — HTTP server
-- `ultralytics` — YOLOv8-nano for person/object detection
-- `rembg` — U2Net ONNX model for background removal
-- `Pillow` + `numpy` — image processing, shape classification, colour extraction
+- `transformers` + `torch` — CLIP ViT-B/32 for zero-shot classification, person detection, and occasion inference
+- `rembg` + `pymatting` + `scipy` — ISNet-general-use model with alpha matting for background removal
+- `Pillow` + `numpy` — image processing, colour extraction
+- `onnxruntime` — ONNX inference for rembg
 - `supabase` — database access
 
 ### Configure

@@ -129,16 +129,10 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const styleOptions = [
     { id: 'casual', name: 'Casual', emoji: '👕' },
     { id: 'formal', name: 'Formal', emoji: '👔' },
-    { id: 'bohemian', name: 'Bohemian', emoji: '🌸' },
     { id: 'minimalist', name: 'Minimalist', emoji: '⚪' },
-    { id: 'vintage', name: 'Vintage', emoji: '🕰️' },
     { id: 'streetwear', name: 'Streetwear', emoji: '🎨' },
     { id: 'romantic', name: 'Romantic', emoji: '💐' },
     { id: 'sporty', name: 'Sporty', emoji: '⚡' },
-    { id: 'edgy', name: 'Edgy', emoji: '🖤' },
-    { id: 'preppy', name: 'Preppy', emoji: '🎀' },
-    { id: 'glamorous', name: 'Glamorous', emoji: '✨' },
-    { id: 'eclectic', name: 'Eclectic', emoji: '🌈' },
   ];
 
   const colorPaletteOptions = [
