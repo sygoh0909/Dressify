@@ -116,7 +116,23 @@ const STYLE_SUBTYPES: Record<string, string[]> = {
   'streetwear': ['T-Shirt', 'Hoodie', 'Sneakers', 'Joggers', 'Jacket', 'Backpack', 'Shorts'],
   'romantic':   ['Blouse', 'Skirt', 'Midi', 'Heels', 'Flats', 'Mini', 'Maxi', 'Clutch'],
   'sporty':     ['T-Shirt', 'Tank Top', 'Leggings', 'Joggers', 'Sneakers', 'Shorts', 'Hoodie'],
+  // Extra preferences (not in main style settings)
+  'cozy':       ['Sweater', 'Cardigan', 'Hoodie', 'Joggers', 'Leggings', 'Boots', 'Coat', 'Parka'],
+  'elegant':    ['Blouse', 'Midi', 'Maxi', 'Heels', 'Clutch', 'Trench', 'Skirt', 'Coat'],
+  'edgy':       ['Jacket', 'Boots', 'T-Shirt', 'Jeans', 'Shorts', 'Backpack', 'Hoodie'],
+  'bohemian':   ['Maxi', 'Midi', 'Skirt', 'Sandals', 'Crossbody', 'Blouse', 'Cardigan'],
+  'preppy':     ['Shirt', 'Blazer', 'Trousers', 'Skirt', 'Loafers', 'Flats', 'Tote', 'Cardigan'],
+  'layered':    ['Cardigan', 'Blazer', 'Jacket', 'Coat', 'Vest', 'Sweater', 'Shirt', 'Trench'],
 };
+
+const OTHER_PREFERENCE_OPTIONS = [
+  { id: 'cozy', label: 'Cozy' },
+  { id: 'elegant', label: 'Elegant' },
+  { id: 'edgy', label: 'Edgy' },
+  { id: 'bohemian', label: 'Bohemian' },
+  { id: 'preppy', label: 'Preppy' },
+  { id: 'layered', label: 'Layered' },
+];
 
 // Color palette mapping — from preference palette IDs to actual color names
 const PALETTE_COLORS: Record<string, string[]> = {
@@ -232,6 +248,7 @@ interface BuildResult {
   noColorMatch: boolean;
   suggestedColors: string[];
   noOccasionMatch: boolean;
+  noStyleMatch: boolean;
 }
 
 function buildOutfits(
@@ -239,6 +256,7 @@ function buildOutfits(
   occasions: string[] = [],
   colors: string[] = [],
   userPrefs: UserPreferences = { styles: [], colors: [] },
+  selStyles: string[] = [],
   maxOutfits = MAX_OUTFITS,
 ): BuildResult {
   // ── Garment-type filter (hard rules) ──
@@ -255,17 +273,45 @@ function buildOutfits(
     occasionFiltered.filter(i => i.occasions?.length).length === 0;
   const pool = occasionFiltered.length >= 2 ? occasionFiltered : afterGarment;
 
+  // ── Style filter (hard filter when styles selected) ──
+  let stylePool = pool;
+  let noStyleMatch = false;
+  if (selStyles.length) {
+    const allowedSubs = new Set(selStyles.flatMap(s => STYLE_SUBTYPES[s] ?? []));
+    const styleStrict = pool.filter(i => !i.subCategory || allowedSubs.has(i.subCategory));
+    const hasTopsOrDresses = styleStrict.some(i => i.category === 'Tops' || i.category === 'Dresses');
+    const hasBottoms = styleStrict.some(i => i.category === 'Bottoms');
+    if (hasTopsOrDresses && (hasBottoms || styleStrict.some(i => i.category === 'Dresses'))) {
+      stylePool = styleStrict;
+    } else {
+      noStyleMatch = styleStrict.length < 2;
+      stylePool = styleStrict.length >= 2 ? styleStrict : pool;
+    }
+  }
+
   // ── Colour filter ──
-  let colorPool = pool;
+  // Only include items whose PRIMARY colors (majority) match the palette.
+  // An item like ['Black', 'White'] should NOT match pastels just because it has White.
+  let colorPool = stylePool;
   let noColorMatch = false;
   let suggestedColors: string[] = [];
 
   if (colors.length) {
-    const strict = pool.filter(i => i.colors?.some(c => colors.includes(c)));
-    if (strict.length < 2) {
+    const colorSet = new Set(colors);
+    const strict = stylePool.filter(i => {
+      if (!i.colors?.length) return false;
+      const matchCount = i.colors.filter(c => colorSet.has(c)).length;
+      const nonMatchCount = i.colors.filter(c => !colorSet.has(c)).length;
+      // Item must have more palette colors than non-palette colors
+      return matchCount > nonMatchCount;
+    });
+    const hasTop = strict.some(i => i.category === 'Tops' || i.category === 'Dresses');
+    const hasBottom = strict.some(i => i.category === 'Bottoms');
+    const canFormOutfit = (hasTop && hasBottom) || strict.some(i => i.category === 'Dresses');
+    if (!canFormOutfit) {
       noColorMatch = true;
       const similar = colors.flatMap(c => COLOR_SIMILAR[c] ?? []);
-      const inWardrobe = new Set(pool.flatMap(i => i.colors ?? []));
+      const inWardrobe = new Set(stylePool.flatMap(i => i.colors ?? []));
       suggestedColors = [...new Set(similar.filter(c => inWardrobe.has(c)))].slice(0, 4);
     } else {
       colorPool = strict;
@@ -273,10 +319,32 @@ function buildOutfits(
   }
 
   // ── Bucket items by slot ──
+  // When a color filter is active, only allow pairing items whose colors are
+  // predominantly within the selected palette (e.g. pastels — no Black items)
+  const paletteColorSet = new Set(colors);
+  const pairingItems = colors.length
+    ? stylePool.filter(i => {
+        if (colorPool.includes(i)) return false;
+        if (!i.colors?.length) return false;
+        const matchCount = i.colors.filter(c => paletteColorSet.has(c)).length;
+        const nonMatchCount = i.colors.filter(c => !paletteColorSet.has(c)).length;
+        return matchCount > nonMatchCount;
+      })
+    : [];
+
   const buckets: Record<string, ClothingItem[]> = {};
   for (const item of colorPool) {
     const slot = CAT_SLOT[item.category] ?? 'other';
     (buckets[slot] ??= []).push(item);
+  }
+  // Fill empty slots with items that match the palette colors
+  if (colors.length) {
+    for (const item of pairingItems) {
+      const slot = CAT_SLOT[item.category] ?? 'other';
+      if (!buckets[slot] || buckets[slot].length === 0) {
+        (buckets[slot] ??= []).push(item);
+      }
+    }
   }
 
   const tops      = buckets.top      ?? [];
@@ -386,8 +454,11 @@ function buildOutfits(
     if (botId) bottomCount[botId] = (bottomCount[botId] ?? 0) + 1;
   }
 
-  if (results.length === 0 && items.length > 0) results.push(items.slice(0, 3));
-  return { outfits: results.slice(0, maxOutfits), noColorMatch, suggestedColors, noOccasionMatch };
+  // Only use the unfiltered fallback when NO filters are active (prevents showing black items when pastel selected)
+  if (results.length === 0 && items.length > 0 && !colors.length && !selStyles.length && !occasions.length) {
+    results.push(items.slice(0, 3));
+  }
+  return { outfits: results.slice(0, maxOutfits), noColorMatch, suggestedColors, noOccasionMatch, noStyleMatch };
 }
 
 // ── Outfit card ────────────────────────────────────────────────
@@ -588,10 +659,10 @@ export function OutfitRecommendationsSwipe({
   const [liked, setLiked]           = useState<RecommendedOutfit[]>(persistedLiked);
   const [selOccasions, setSelOccasions] = useState<string[]>([]);
   const [selColors, setSelColors]   = useState<string[]>([]);
-  const [selStyles, setSelStyles]   = useState<string[]>([]);
+  const [selExtraStyles, setSelExtraStyles] = useState<string[]>([]);
   const [queue, setQueue]           = useState<RecommendedOutfit[]>(persistedQueue);
   const [loadError, setLoadError]   = useState<string | null>(null);
-  const [filterWarning, setFilterWarning] = useState<{ type: 'color' | 'occasion'; suggested: string[] } | null>(null);
+  const [filterWarning, setFilterWarning] = useState<{ type: 'color' | 'occasion' | 'style'; suggested: string[] } | null>(null);
   const [userPrefs, setUserPrefs]   = useState<UserPreferences>({ styles: [], colors: [] });
 
   // Date picker for "Save to Calendar"
@@ -698,22 +769,27 @@ export function OutfitRecommendationsSwipe({
   const handleStart = () => {
     setLoadError(null);
     setFilterWarning(null);
+    const combinedStyles = [...new Set([...userPrefs.styles, ...selExtraStyles])];
     const effectivePrefs: UserPreferences = {
-      styles: selStyles.length ? selStyles : userPrefs.styles,
+      styles: combinedStyles,
       colors: userPrefs.colors,
     };
     // Expand palette IDs to actual colour names for filtering
     const expandedColors = selColors.flatMap(id => PALETTE_COLORS[id] ?? []);
-    const result = buildOutfits(clothingItems, selOccasions, expandedColors, effectivePrefs);
-    if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
+    const result = buildOutfits(clothingItems, selOccasions, expandedColors, effectivePrefs, combinedStyles);
     if (result.noColorMatch) {
       setFilterWarning({ type: 'color', suggested: result.suggestedColors });
+      return;
+    }
+    if (result.noStyleMatch) {
+      setFilterWarning({ type: 'style', suggested: [] });
       return;
     }
     if (result.noOccasionMatch) {
       setFilterWarning({ type: 'occasion', suggested: [] });
       return;
     }
+    if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
     const occasion = selOccasions[0] ?? 'Casual';
     const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
     startQueue(result.outfits.map((pieces, i) => ({
@@ -786,11 +862,18 @@ export function OutfitRecommendationsSwipe({
 
           {filterWarning && (
             <View style={s.filterWarnBox}>
-              {filterWarning.type === 'color' ? (
+              {filterWarning.type === 'style' ? (
                 <>
-                  <Text style={s.filterWarnTitle}>No matching items found</Text>
+                  <Text style={s.filterWarnTitle}>No items match your style preferences</Text>
                   <Text style={s.filterWarnSub}>
-                    None of your wardrobe items match the selected colour palette.
+                    None of your wardrobe items match your style preferences. Update your style in settings or tap "Show suggestions anyway" to see all outfits.
+                  </Text>
+                </>
+              ) : filterWarning.type === 'color' ? (
+                <>
+                  <Text style={s.filterWarnTitle}>Not enough items in this palette</Text>
+                  <Text style={s.filterWarnSub}>
+                    You don't have enough clothes in this colour palette to form a complete outfit. Try a different palette or add more items.
                   </Text>
                   {filterWarning.suggested.length > 0 && (
                     <>
@@ -861,16 +944,16 @@ export function OutfitRecommendationsSwipe({
             })}
           </View>
 
-          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Style (optional)</Text>
+          <Text style={[s.filterSectionLabel, { marginTop: 20 }]}>Other Preferences (optional)</Text>
+          <Text style={s.filterHint}>Set your main style in Settings. Pick extra vibes here!</Text>
           <View style={s.chipRow}>
-            {(['casual', 'formal', 'minimalist', 'streetwear', 'romantic', 'sporty'] as const).map(st => {
-              const active = selStyles.includes(st);
-              const label = st.charAt(0).toUpperCase() + st.slice(1);
+            {OTHER_PREFERENCE_OPTIONS.map(opt => {
+              const active = selExtraStyles.includes(opt.id);
               return (
-                <TouchableOpacity key={st} onPress={() => toggle(selStyles, setSelStyles, st)} activeOpacity={0.8}>
+                <TouchableOpacity key={opt.id} onPress={() => toggle(selExtraStyles, setSelExtraStyles, opt.id)} activeOpacity={0.8}>
                   {active
-                    ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{label}</Text></LinearGradient>
-                    : <View style={s.chip}><Text style={s.chipTxt}>{label}</Text></View>}
+                    ? <LinearGradient colors={['#a8d8ea', '#a8d8ea']} style={s.chip}><Text style={[s.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{opt.label}</Text></LinearGradient>
+                    : <View style={s.chip}><Text style={s.chipTxt}>{opt.label}</Text></View>}
                 </TouchableOpacity>
               );
             })}
@@ -915,7 +998,7 @@ export function OutfitRecommendationsSwipe({
               </LinearGradient>
             </TouchableOpacity>
             {hasEnoughItems && (
-              <TouchableOpacity onPress={() => { setSelOccasions([]); setSelColors([]); setSelStyles([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
+              <TouchableOpacity onPress={() => { setSelOccasions([]); setSelColors([]); setSelExtraStyles([]); handleStart(); }} activeOpacity={0.85} style={s.skipBtn}>
                 <Text style={s.skipBtnTxt}>Surprise Me</Text>
               </TouchableOpacity>
             )}
@@ -1134,6 +1217,7 @@ const s = StyleSheet.create({
   filterTitle:  { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e', textAlign: 'center' },
   filterSub:    { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
   filterSectionLabel: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151', marginBottom: 10 },
+  filterHint: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 10, marginTop: -4 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip:    { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6' },
   chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center' },

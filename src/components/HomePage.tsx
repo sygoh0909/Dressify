@@ -54,6 +54,9 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      if (next.size === 0) {
+        setSelectMode(false);
+      }
       return next;
     });
   };
@@ -239,6 +242,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
           columnWrapperStyle={s.row}
           contentContainerStyle={s.grid}
           showsVerticalScrollIndicator={false}
+          extraData={selectMode ? [...selectedIds].join(',') : ''}
           renderItem={({ item }) => {
             const isSelected = selectMode && selectedIds.has(item.id);
             return (
@@ -503,10 +507,11 @@ const s = StyleSheet.create({
   row: { gap: 16, marginBottom: 16 },
   card: {
     width: CARD, backgroundColor: 'white', borderRadius: 18, overflow: 'hidden',
+    borderWidth: 2, borderColor: 'transparent',
     shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 4,
   },
   cardSelected: {
-    borderWidth: 2, borderColor: '#f8c0c8',
+    borderColor: '#f8c0c8',
     shadowColor: '#f8c0c8', shadowOpacity: 0.3,
   },
   cardImg: { aspectRatio: 3 / 4, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
