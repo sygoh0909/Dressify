@@ -582,6 +582,72 @@ def _infer_occasions(image_bytes: bytes) -> list[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Style inference — rule-based mapping from subcategory + colors
+# ─────────────────────────────────────────────────────────────────────────────
+
+_SUBTYPE_STYLES: dict[str, list[str]] = {
+    "T-Shirt":   ["casual", "streetwear", "sporty"],
+    "Tank Top":  ["casual", "sporty"],
+    "Hoodie":    ["casual", "streetwear", "sporty"],
+    "Sweater":   ["casual", "minimalist"],
+    "Cardigan":  ["casual", "romantic", "bohemian"],
+    "Shirt":     ["formal", "minimalist", "preppy"],
+    "Blouse":    ["formal", "romantic", "elegant"],
+    "Jeans":     ["casual", "streetwear"],
+    "Joggers":   ["casual", "sporty", "streetwear"],
+    "Leggings":  ["sporty", "casual"],
+    "Shorts":    ["casual", "sporty", "streetwear"],
+    "Trousers":  ["formal", "minimalist", "preppy"],
+    "Skirt":     ["romantic", "preppy", "elegant"],
+    "Maxi":      ["romantic", "bohemian", "elegant"],
+    "Mini":      ["casual", "romantic"],
+    "Midi":      ["elegant", "romantic", "minimalist"],
+    "Cocktail":  ["formal", "elegant"],
+    "Evening":   ["formal", "elegant"],
+    "Casual":    ["casual"],
+    "Sneakers":  ["casual", "streetwear", "sporty"],
+    "Flats":     ["minimalist", "casual"],
+    "Loafers":   ["formal", "preppy", "minimalist"],
+    "Heels":     ["formal", "elegant", "romantic"],
+    "Boots":     ["casual", "streetwear", "edgy"],
+    "Sandals":   ["casual", "bohemian"],
+    "Jacket":    ["casual", "streetwear", "edgy"],
+    "Blazer":    ["formal", "preppy", "minimalist"],
+    "Coat":      ["formal", "minimalist", "elegant"],
+    "Vest":      ["casual", "preppy"],
+    "Parka":     ["casual", "sporty"],
+    "Trench":    ["formal", "elegant", "minimalist"],
+    "Backpack":  ["casual", "streetwear", "sporty"],
+    "Tote":      ["minimalist", "casual"],
+    "Handbag":   ["formal", "elegant"],
+    "Clutch":    ["formal", "elegant"],
+    "Crossbody": ["casual", "bohemian"],
+    "Shoulder Bag": ["casual", "elegant"],
+}
+
+def _infer_styles(sub_category: str, colors: list[str]) -> list[str]:
+    """Infer style tags from subcategory and color palette."""
+    styles: set[str] = set()
+    if sub_category and sub_category in _SUBTYPE_STYLES:
+        styles.update(_SUBTYPE_STYLES[sub_category])
+
+    dark_colors = {"Black", "Navy", "Gray"}
+    light_colors = {"White", "Beige", "Lavender", "Pink"}
+    bold_colors = {"Red", "Orange", "Yellow", "Purple", "Green", "Blue"}
+
+    if colors:
+        if all(c in dark_colors for c in colors):
+            styles.discard("bohemian")
+            styles.add("minimalist")
+        if any(c in bold_colors for c in colors):
+            styles.add("streetwear")
+        if all(c in light_colors for c in colors):
+            styles.add("romantic")
+
+    return sorted(styles) if styles else ["casual"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Full clothing analysis — operates on bg-removed PNG bytes
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -591,6 +657,7 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
     pattern  = _detect_pattern(image_bytes)
     seasons  = _infer_seasons(colors)
     occasions = _infer_occasions(image_bytes)
+    styles   = _infer_styles(sub_category, colors)
 
     primary_color = colors[0] if colors else "Unknown"
     name = f"{primary_color} {sub_category}".strip() if sub_category else ""
@@ -626,6 +693,7 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
         "material": "",
         "seasons": seasons,
         "occasions": occasions,
+        "styles": styles,
         "fit": fit,
         "notes": notes,
     }
@@ -867,6 +935,7 @@ async def add_and_analyze(
     colors = _extract_colors(processed_bytes, n=3)
     category, sub_category = _classify_category(processed_bytes)
     occasions = _infer_occasions(processed_bytes)
+    styles = _infer_styles(sub_category, colors)
     primary_color = colors[0] if colors else "Unknown"
 
     item = {
@@ -875,6 +944,7 @@ async def add_and_analyze(
         "subCategory": sub_category,
         "colors": colors,
         "occasions": occasions,
+        "styles": styles,
     }
 
     return {

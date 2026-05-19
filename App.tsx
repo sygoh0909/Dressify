@@ -41,8 +41,8 @@ SplashScreen.preventAutoHideAsync();
 export interface ClothingItem {
   id: string; name: string; category: string;
   subCategory?: string; image: string; colors?: string[];
-  seasons?: string[]; occasions?: string[]; notes?: string;
-  userId?: string; createdAt?: string;
+  seasons?: string[]; occasions?: string[]; styles?: string[];
+  notes?: string; userId?: string; createdAt?: string;
 }
 
 

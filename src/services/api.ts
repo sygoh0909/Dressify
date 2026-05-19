@@ -41,8 +41,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 export interface ClothingItem {
   id: string; userId?: string; name: string; category: string;
   subCategory?: string; image: string; colors?: string[];
-  seasons?: string[]; occasions?: string[]; notes?: string;
-  createdAt?: string;
+  seasons?: string[]; occasions?: string[]; styles?: string[];
+  notes?: string; createdAt?: string;
 }
 
 export interface SavedOutfit {
