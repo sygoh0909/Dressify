@@ -37,12 +37,12 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Non-clothing object rejection** | CLIP detects food, electronics, furniture, animals, and random objects — only accepts clothing photos |
 | **Multi-item detection** | After bg removal, vertical alpha gap analysis detects when multiple garments are in one photo and prompts to photograph one at a time |
 | **Garment visibility check** | Checks coverage (min 8%), edge cropping (top/bottom/sides), and garment size — warns if item is cut off or too distant |
-| **CLIP classification** | Zero-shot image-text matching classifies garments into 4 main categories (Tops, Bottoms, Dresses, Outerwear) with 16 sub-categories; returns empty for low confidence so users can pick manually |
-| **Colour extraction** | K-means clustering (k=3) on opaque garment pixels, mapped to 16 named colours |
+| **CLIP classification** | Zero-shot image-text matching classifies garments into 5 main categories (Tops, Bottoms, Dresses, Jumpsuits, Outerwear) with 25 sub-categories; shape-based post-correction uses garment silhouette aspect ratio to fix dress/top confusion; returns empty for low confidence so users can pick manually |
+| **Colour extraction** | K-means++ clustering (k=6) on opaque garment pixels with HSV-aware colour matching; only reports colours with significant coverage (20%+) — minor accents are ignored; maps to 16 named colours using hue/saturation/value rules to avoid confusing similar-looking colours (e.g. red vs black, pink vs brown) |
 | **Pattern detection** | Detects Solid, Striped, Floral, Graphic, or Patterned via channel/row/col variance |
-| **Occasion detection** | CLIP-based occasion inference detects suitable occasions (Casual, Formal, Party, Date Night, Workout) from the garment's visual style |
+| **Occasion detection** | CLIP-based occasion inference detects suitable occasions (Casual, Work, Formal, Party, Sports, Travel, Festive) from the garment's visual style, boosted by subcategory rules |
 | **Season inference** | Automatic season tagging based on detected colours |
-| **Batch upload** | Select up to 20 photos at once; each is analysed in parallel and reviewed before saving |
+| **Batch upload** | Select up to 20 photos at once; analysed with controlled concurrency (2 at a time) to prevent backend overload; 90-second timeout with exponential backoff retries; reviewed before saving |
 | **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits; bg-removed images cached across sessions |
 | **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference |
 | **Occasion-aware filtering** | Hard garment-type exclusion rules: Formal excludes shorts/T-shirts; Date Night excludes casual/sporty; Workout whitelists activewear only |
@@ -74,9 +74,11 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Database** | Supabase (Postgres) — wardrobe items, saved outfits, favourites, calendar events, user preferences |
 | **Storage** | Supabase Storage bucket `wardrobe-images` for clothing photos |
 | **Local persistence** | `@react-native-async-storage/async-storage` for session flags + wardrobe cache |
-| **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (ISNet-general-use + alpha matting) for background removal; NumPy/Pillow for colour extraction |
-| **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network) |
+| **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (ISNet-general-use + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
+| **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network); serialized ML inference with threading lock for batch stability |
+| **Image display** | `expo-image` with memory + disk caching for fast wardrobe loading |
 | **Image picking** | `expo-image-picker` — camera and gallery, single and multi-select |
+| **Performance** | `expo-image` with memory+disk caching replaces React Native Image; FlatList virtualization with `removeClippedSubviews`, `windowSize=5`, `maxToRenderPerBatch=8`; backend downscales images to 1024px before rembg processing |
 | **Fonts** | Plus Jakarta Sans (400, 500, 600, 700) via `@expo-google-fonts` |
 | **Icons** | `lucide-react-native` |
 | **Gradients** | `expo-linear-gradient` |
@@ -178,16 +180,17 @@ Handles both adding and editing a single item, and the batch review flow.
    - Background removal (rembg ISNet + alpha matting)
    - Multi-item detection (vertical alpha gap analysis)
    - Garment visibility check (coverage, cropping, size)
-   - CLIP zero-shot category classification (Tops, Bottoms, Dresses, Outerwear + sub-categories)
-   - CLIP occasion detection (Casual, Formal, Party, Date Night, Workout)
-   - Colour extraction (K-means clustering)
+   - CLIP zero-shot category classification (Tops, Bottoms, Dresses, Jumpsuits, Outerwear + sub-categories)
+   - Shape-based post-correction (garment aspect ratio overrides Tops→Dresses for tall garments)
+   - CLIP occasion detection (Casual, Work, Formal, Party, Sports, Travel, Festive)
+   - HSV-aware colour extraction (K-means++ clustering, only dominant colours reported)
 2. Simultaneously calls `/scan/remove-bg-from-url` to get a transparent PNG for storage
 
 If the backend detects a person, multiple items, or poor visibility, a specific friendly message is shown with a **Retake** button prompting the user to correct the issue.
 
 The user can manually fill in or correct any field. Save uploads the bg-removed image to Supabase Storage and writes the item to the database.
 
-**Batch mode** (`BatchReviewScreen`) — shows a scrollable list of cards, one per photo. All images are analysed in parallel on mount. Each card shows a thumbnail, detected name/category (editable), and can be expanded to adjust sub-category, colours, and more. Items can be skipped. "Save All" saves each ready item sequentially with progress feedback.
+**Batch mode** (`BatchReviewScreen`) — shows a scrollable list of cards, one per photo. Images are analysed with controlled concurrency (2 at a time) to avoid overloading the backend. Each card shows a thumbnail, detected name/category (editable), and can be expanded to adjust sub-category, colours, and more. Items can be skipped. "Save All" saves each ready item sequentially with progress feedback.
 
 **Edit mode** — pre-fills all fields from the existing item. A trash icon in the header triggers a delete confirmation with cascade warning.
 
@@ -393,20 +396,18 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
 
 All wardrobe-domain constants live in `src/constants/wardrobe.ts`.
 
-**Categories** (7): `Tops`, `Bottoms`, `Dresses`, `Outerwear`, `Shoes`, `Accessories`, `Bags`
+**Categories** (5): `Tops`, `Bottoms`, `Dresses`, `Jumpsuits`, `Outerwear`
 
 **Sub-categories per category:**
-- Tops: T-Shirt, Blouse, Sweater, Tank Top, Shirt, Hoodie, Cardigan
+- Tops: T-Shirt, Blouse, Sweater, Tank Top, Hoodie, Cardigan
 - Bottoms: Jeans, Trousers, Skirt, Shorts, Leggings, Joggers
-- Dresses: Maxi, Mini, Midi, Cocktail, Evening, Casual
+- Dresses: Maxi, Mini, Midi, Bodycon, A-Line, Wrap
+- Jumpsuits: Overalls, Romper, Jumpsuit, Playsuit
 - Outerwear: Jacket, Coat, Blazer, Vest, Parka, Trench
-- Shoes: Sneakers, Heels, Flats, Boots, Sandals, Loafers
-- Accessories: Jewelry, Scarf, Hat, Belt, Sunglasses, Watch
-- Bags: Handbag, Backpack, Tote, Clutch, Crossbody, Shoulder Bag
 
-**Colours** (14): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender
+**Colours** (16): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender, Teal, Cream — detected via HSV-aware matching with hue/saturation/value rules
 
-**Occasions** (5): Casual, Formal, Party, Date Night, Workout — used consistently across detection, item tagging, and recommendation filters
+**Occasions** (7): Casual, Work, Formal, Party, Sports, Travel, Festive — used consistently across detection, item tagging, and recommendation filters
 
 **Style Archetypes** (6): Casual, Formal, Minimalist, Streetwear, Romantic, Sporty
 

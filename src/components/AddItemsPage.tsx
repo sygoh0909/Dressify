@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, Image, SafeAreaView, Dimensions, ActivityIndicator, Alert, FlatList, Platform, StatusBar,
+  TextInput, SafeAreaView, Dimensions, ActivityIndicator, Alert, FlatList, Platform, StatusBar,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown, ChevronUp } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -35,7 +36,7 @@ async function _authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-async function analyzeImage(imageUri: string, retries = 2): Promise<{
+async function analyzeImage(imageUri: string, retries = 3): Promise<{
   item: Partial<ClothingItem>;
   visibilityOk: boolean;
   visibilityMessage: string;
@@ -49,7 +50,7 @@ async function analyzeImage(imageUri: string, retries = 2): Promise<{
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
+      const timeout = setTimeout(() => controller.abort(), 90000);
       const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, {
         method: 'POST', headers, body: formData, signal: controller.signal,
       });
@@ -64,7 +65,7 @@ async function analyzeImage(imageUri: string, retries = 2): Promise<{
       };
     } catch (err: any) {
       lastError = err;
-      if (attempt < retries) await new Promise(r => setTimeout(r, 1000));
+      if (attempt < retries) await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
     }
   }
   throw lastError;
@@ -112,7 +113,7 @@ function BatchCard({
       {/* Card header row */}
       <View style={bc.cardHeader}>
         <View style={bc.thumbWrap}>
-          <Image source={{ uri: draft.uri }} style={bc.thumb} resizeMode="cover" />
+          <Image source={draft.uri} style={bc.thumb} contentFit="cover" />
           {draft.status === 'analyzing' && (
             <View style={bc.thumbOverlay}>
               <ActivityIndicator size="small" color="white" />
@@ -143,7 +144,7 @@ function BatchCard({
             {draft.status === 'error' && (
               <View style={[bc.statusPill, { backgroundColor: '#fff5f5', borderColor: '#fecaca' }]}>
                 <AlertCircle size={10} color="#ef4444" />
-                <Text style={[bc.statusTxt, { color: '#ef4444' }]}>Manual</Text>
+                <Text style={[bc.statusTxt, { color: '#ef4444' }]}>Failed</Text>
               </View>
             )}
             {draft.status === 'saved' && (
@@ -162,6 +163,9 @@ function BatchCard({
             style={bc.nameInput}
             editable={!draft.skip && draft.status !== 'saved'}
           />
+          {draft.status === 'error' && draft.error && (
+            <Text style={{ color: '#ef4444', fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', marginTop: 2 }} numberOfLines={2}>{draft.error}</Text>
+          )}
         </View>
 
         <View style={{ gap: 6 }}>
@@ -240,6 +244,20 @@ function BatchCard({
               );
             })}
           </View>
+
+          <Text style={[bc.detailLabel, { marginTop: 10 }]}>Occasions</Text>
+          <View style={bc.chipRow}>
+            {OUTFIT_OCCASIONS.map(o => {
+              const active = draft.occasions.includes(o);
+              return (
+                <TouchableOpacity key={o} onPress={() => onChange({ occasions: toggle(draft.occasions, o) })} activeOpacity={0.8}>
+                  {active
+                    ? <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={bc.chip}><Text style={[bc.chipTxt, { color: 'white', fontFamily: 'PlusJakartaSans_700Bold' }]}>{o}</Text></LinearGradient>
+                    : <View style={bc.chip}><Text style={bc.chipTxt}>{o}</Text></View>}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       )}
     </View>
@@ -265,15 +283,33 @@ function BatchReviewScreen({
   const [saving, setSaving] = useState(false);
   const [saveProgress, setSaveProgress] = useState(0);
 
-  // Analyse all images in parallel on mount
+  // Analyse images in controlled batches (max 2 concurrent) to avoid overloading backend
   useEffect(() => {
-    imageUris.forEach((uri, i) => {
-      analyzeImage(uri)
-        .then(result => {
+    const CONCURRENCY = 2;
+    let cancelled = false;
+
+    async function processQueue() {
+      const queue = imageUris.map((uri, i) => ({ uri, i }));
+      let cursor = 0;
+
+      async function processOne(idx: number, uri: string) {
+        if (cancelled) return;
+        try {
+          const result = await analyzeImage(uri);
+          if (cancelled) return;
+
+          // If visibility check failed (person, non-clothing, multiple items, etc.)
+          if (!result.visibilityOk && result.visibilityMessage) {
+            setDrafts(prev => prev.map((d, j) => j !== idx ? d : {
+              ...d, status: 'error', error: result.visibilityMessage, expanded: true,
+            }));
+            return;
+          }
+
           const detected = result.item.category
             ? CATEGORIES.find(c => c.toLowerCase() === result.item.category!.toLowerCase())
             : undefined;
-          setDrafts(prev => prev.map((d, idx) => idx !== i ? d : {
+          setDrafts(prev => prev.map((d, j) => j !== idx ? d : {
             ...d,
             status: 'ready',
             name: result.item.name || '',
@@ -283,15 +319,30 @@ function BatchReviewScreen({
             colors: result.item.colors?.filter(c => COLORS.some(col => col.name === c)) ?? [],
             occasions: result.item.occasions?.filter((o: string) => OUTFIT_OCCASIONS.includes(o as any)) ?? [],
             styles: result.item.styles ?? [],
-            expanded: !detected, // auto-expand if category not detected
+            expanded: !detected,
           }));
-        })
-        .catch(() => {
-          setDrafts(prev => prev.map((d, idx) => idx !== i ? d : {
-            ...d, status: 'error', expanded: true,
+        } catch (err: any) {
+          if (cancelled) return;
+          setDrafts(prev => prev.map((d, j) => j !== idx ? d : {
+            ...d, status: 'error', error: err?.message || 'Detection failed. Fill in details manually or skip.', expanded: true,
           }));
-        });
-    });
+        }
+      }
+
+      async function worker() {
+        while (true) {
+          const next = cursor++;
+          if (next >= queue.length) break;
+          await processOne(queue[next].i, queue[next].uri);
+        }
+      }
+
+      const workers = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, () => worker());
+      await Promise.all(workers);
+    }
+
+    processQueue();
+    return () => { cancelled = true; };
   }, []);
 
   const update = useCallback((i: number, patch: Partial<BatchDraft>) => {
@@ -310,16 +361,11 @@ function BatchReviewScreen({
     for (const d of toSave) {
       try {
         const uploaded = await uploadClothingImage(d.uri);
-        let imageUrl = uploaded;
-        try {
-          const noBg = await removeBgFromUrl(uploaded);
-          if (noBg) imageUrl = noBg;
-        } catch {}
         await addClothingItem({
           name: d.name.trim(),
           category: d.category,
           subCategory: d.subCategory || undefined,
-          image: imageUrl,
+          image: uploaded,
           colors: d.colors,
           occasions: d.occasions,
           styles: d.styles,
@@ -592,17 +638,17 @@ function SingleAddPage({
     if (status !== 'granted') {
       const { status: galStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (galStatus !== 'granted') { Alert.alert('Permission needed', 'Please allow camera or photo library access.'); return; }
-      const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+      const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
       if (!res.canceled) setImageUri(res.assets[0].uri);
       return;
     }
     Alert.alert('Update Photo', 'Choose how to add the new photo', [
       { text: 'Take Photo', onPress: async () => {
-        const res = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+        const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
         if (!res.canceled) setImageUri(res.assets[0].uri);
       }},
       { text: 'Choose from Gallery', onPress: async () => {
-        const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+        const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
         if (!res.canceled) setImageUri(res.assets[0].uri);
       }},
       { text: 'Cancel', style: 'cancel' },
@@ -698,7 +744,7 @@ function SingleAddPage({
 
           {imageUri ? (
             <View style={s.imgPreview}>
-              <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+              <Image source={imageUri} style={StyleSheet.absoluteFill} contentFit="contain" />
               <TouchableOpacity style={s.retakeBtn} onPress={handleRetakePhoto} activeOpacity={0.8}>
                 <RefreshCw size={13} color="white" />
                 <Text style={s.retakeBtnTxt}>Change Photo</Text>

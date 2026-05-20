@@ -3,9 +3,10 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Modal, Pressable, SafeAreaView, Dimensions, Image,
+  Modal, Pressable, SafeAreaView, Dimensions,
   TextInput, Alert, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Save, X, Calendar, Check, Sparkles, Shirt, Zap, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -123,12 +124,12 @@ const CANVAS_H = 340;
 const CANVAS_W = width - 32;
 const CARD_W   = (width - 52) / 3;
 
-const CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear'] as const;
+const CATS = ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'] as const;
 type Cat = typeof CATS[number];
 
 type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear';
 const CAT_SLOT: Record<string, SlotKey> = {
-  Tops: 'top', Bottoms: 'bottom', Dresses: 'full',
+  Tops: 'top', Bottoms: 'bottom', Dresses: 'full', Jumpsuits: 'full',
   Outerwear: 'outerwear',
 };
 
@@ -228,9 +229,9 @@ function DraggableItem({
         </View>
       ) : (
         <Image
-          source={{ uri: imgUri! }}
+          source={imgUri!}
           style={{ width: size, height: size }}
-          resizeMode="contain"
+          contentFit="contain"
         />
       )}
       <TouchableOpacity style={styles.canvasRemoveBtn} onPress={onRemove} hitSlop={6}>
@@ -534,7 +535,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
                       activeOpacity={0.82}
                     >
                       <View style={styles.garmentImgWrap}>
-                        <Image source={{ uri: item.image }} style={styles.garmentImg} resizeMode="cover" />
+                        <Image source={item.image} style={styles.garmentImg} contentFit="cover" cachePolicy="memory-disk" />
                         {onCanvas && (
                           <View style={styles.selOverlay}>
                             <View style={styles.selCheck}>
@@ -626,8 +627,8 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
                 {canvasItems.map(ci => (
                   <View key={ci.slot} style={styles.previewCard}>
                     <Image
-                      source={{ uri: ci.bgRemovedUri || ci.item.image }}
-                      style={styles.previewCardImg} resizeMode="contain"
+                      source={ci.bgRemovedUri || ci.item.image}
+                      style={styles.previewCardImg} contentFit="contain"
                     />
                     <Text style={styles.previewCardName} numberOfLines={1}>{ci.item.name}</Text>
                   </View>

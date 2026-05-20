@@ -3,8 +3,9 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Alert,
   Animated, PanResponder, Dimensions, SafeAreaView, Modal,
-  Pressable, Image, ScrollView, Platform, StatusBar,
+  Pressable, ScrollView, Platform, StatusBar,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -46,7 +47,7 @@ interface OutfitRecommendationsSwipeProps {
 // ── Slot mapping ───────────────────────────────────────────────
 type SlotKey = 'top' | 'bottom' | 'full' | 'outerwear' | 'other';
 const CAT_SLOT: Record<string, SlotKey> = {
-  Tops: 'top', Bottoms: 'bottom', Dresses: 'full',
+  Tops: 'top', Bottoms: 'bottom', Dresses: 'full', Jumpsuits: 'full',
   Outerwear: 'outerwear',
 };
 
@@ -254,9 +255,9 @@ function buildOutfits(
 
   if (occasions.length) {
     const tagged = items.filter(i => itemMatchesOccasion(i, occasions));
-    const hasTop = tagged.some(i => i.category === 'Tops' || i.category === 'Dresses');
+    const hasTop = tagged.some(i => i.category === 'Tops' || i.category === 'Dresses' || i.category === 'Jumpsuits');
     const hasBottom = tagged.some(i => i.category === 'Bottoms');
-    const canForm = (hasTop && hasBottom) || tagged.some(i => i.category === 'Dresses');
+    const canForm = (hasTop && hasBottom) || tagged.some(i => i.category === 'Dresses' || i.category === 'Jumpsuits');
     if (!canForm) {
       return { outfits: [], noColorMatch: false, suggestedColors: [], noOccasionMatch: true, noStyleMatch: false };
     }
@@ -302,7 +303,7 @@ function buildOutfits(
     let score = 0;
 
     // Color harmony between top and bottom (most important pairing)
-    const mainPieces = pieces.filter(p => ['Tops', 'Bottoms', 'Dresses'].includes(p.category));
+    const mainPieces = pieces.filter(p => ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits'].includes(p.category));
     if (mainPieces.length >= 2) {
       const harmonies: number[] = [];
       for (let i = 0; i < mainPieces.length; i++) {
@@ -423,7 +424,7 @@ function buildOutfits(
 
   for (const c of candidates) {
     if (results.length >= maxOutfits) break;
-    const topId = c.pieces.find(p => p.category === 'Tops' || p.category === 'Dresses')?.id;
+    const topId = c.pieces.find(p => p.category === 'Tops' || p.category === 'Dresses' || p.category === 'Jumpsuits')?.id;
     const botId = c.pieces.find(p => p.category === 'Bottoms')?.id;
     if (topId && (topCount[topId] ?? 0) >= 2) continue;
     if (botId && (bottomCount[botId] ?? 0) >= 2) continue;
@@ -461,7 +462,7 @@ function OutfitCard({ outfit }: { outfit: RecommendedOutfit }) {
       <View style={sc.piecesRow}>
         {shown.map((p, i) => (
           <View key={p.id} style={[sc.pieceWrap, i > 0 && { marginLeft: -10 }, { zIndex: shown.length - i }]}>
-            <Image source={{ uri: p.image }} style={sc.pieceImg} resizeMode="cover" />
+            <Image source={p.image} style={sc.pieceImg} contentFit="cover" cachePolicy="memory-disk" />
           </View>
         ))}
         {extra > 0 && (
@@ -1039,7 +1040,7 @@ export function OutfitRecommendationsSwipe({
                 <View key={o.id} style={s.likedRow}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.likedPiecesScroll}>
                     {o.pieces.map(p => (
-                      <Image key={p.id} source={{ uri: p.image }} style={s.likedPieceImg} resizeMode="cover" />
+                      <Image key={p.id} source={p.image} style={s.likedPieceImg} contentFit="cover" cachePolicy="memory-disk" />
                     ))}
                   </ScrollView>
                   <View style={s.likedInfo}>

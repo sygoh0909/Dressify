@@ -1,10 +1,11 @@
-export const CATEGORIES = ['Tops', 'Bottoms', 'Dresses', 'Outerwear'] as const;
+export const CATEGORIES = ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'] as const;
 export type Category = typeof CATEGORIES[number];
 
 export const SUB_CATEGORIES: Record<string, string[]> = {
-  Tops:        ['T-Shirt', 'Blouse', 'Sweater', 'Tank Top', 'Shirt', 'Hoodie', 'Cardigan'],
+  Tops:        ['T-Shirt', 'Blouse', 'Sweater', 'Tank Top', 'Hoodie', 'Cardigan'],
   Bottoms:     ['Jeans', 'Trousers', 'Skirt', 'Shorts', 'Leggings', 'Joggers'],
-  Dresses:     ['Maxi', 'Mini', 'Midi', 'Cocktail', 'Evening', 'Casual'],
+  Dresses:     ['Maxi', 'Mini', 'Midi', 'Bodycon', 'A-Line', 'Wrap'],
+  Jumpsuits:   ['Overalls', 'Romper', 'Jumpsuit', 'Playsuit'],
   Outerwear:   ['Jacket', 'Coat', 'Blazer', 'Vest', 'Parka', 'Trench'],
 };
 
@@ -31,7 +32,7 @@ export const OCCASIONS = ['Casual', 'Work', 'Formal', 'Party', 'Sports', 'Travel
 
 export const OUTFIT_OCCASIONS = ['Casual', 'Work', 'Formal', 'Party', 'Sports', 'Travel', 'Festive'] as const;
 
-export type GarmentCategory = 'Tops' | 'Bottoms' | 'Dresses' | 'Outerwear';
+export type GarmentCategory = 'Tops' | 'Bottoms' | 'Dresses' | 'Jumpsuits' | 'Outerwear';
 
 export interface GarmentItem {
   id: number;

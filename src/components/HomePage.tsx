@@ -1,10 +1,11 @@
 // src/components/HomePage.tsx
-import { useState } from 'react';
+import { useState, useCallback, memo } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Image, Modal,
+  View, Text, TouchableOpacity, StyleSheet, Modal,
   FlatList, Dimensions, Pressable, SafeAreaView,
   KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert, StatusBar, Vibration,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Search, Plus, Camera, Upload, X, Edit2, Trash2, Check } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -29,11 +30,11 @@ interface Props {
   onFavsChange: (ids: string[]) => void;
 }
 
-const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Outerwear'];
-const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear'];
+const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'];
+const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'];
 
 const emojiFor = (cat: string) =>
-  ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: '🧥' }[cat] ?? '👗');
+  ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Jumpsuits: '🩱', Outerwear: '🧥' }[cat] ?? '👗');
 
 export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, bulkDeleteItems, favIds, onFavsChange }: Props) {
   const [cat, setCat]   = useState('All');
@@ -150,8 +151,6 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [3, 4],
       quality: 0.85,
     });
     if (!result.canceled) {
@@ -259,6 +258,10 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
           contentContainerStyle={s.grid}
           showsVerticalScrollIndicator={false}
           extraData={selectMode ? [...selectedIds].join(',') : ''}
+          removeClippedSubviews={true}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          initialNumToRender={8}
           renderItem={({ item }) => {
             const isSelected = selectMode && selectedIds.has(item.id);
             return (
@@ -270,7 +273,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
               >
                 <View style={s.cardImg}>
                   {item.image
-                    ? <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                    ? <Image source={item.image} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" recyclingKey={item.id} />
                     : (
                       <>
                         <LinearGradient colors={['#fdf2f8', '#e0f3ff']} style={StyleSheet.absoluteFill} />
@@ -376,7 +379,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                       {/* Image */}
                       <View style={s.detailImg}>
                         {selected.image
-                          ? <Image source={{ uri: selected.image }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                          ? <Image source={selected.image} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" />
                           : (
                             <LinearGradient colors={['#fdf2f8', '#e0f3ff']} style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
                               <Text style={{ fontSize: 64 }}>{emojiFor(selected.category)}</Text>

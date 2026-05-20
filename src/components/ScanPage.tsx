@@ -13,12 +13,12 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') { Alert.alert('Permission needed', 'Camera permission is required'); return; }
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.85 });
     if (!result.canceled) onNavigate('add-items', { imageUri: result.assets[0].uri });
   };
 
   const pickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.85, allowsEditing: true, aspect: [3, 4] });
+    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
     if (!result.canceled) onNavigate('add-items', { imageUri: result.assets[0].uri });
   };
 
