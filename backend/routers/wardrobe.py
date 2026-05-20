@@ -18,8 +18,8 @@ class ClothingItem(BaseModel):
     subCategory: Optional[str] = None
     image: str
     colors: Optional[List[str]] = None
-    seasons: Optional[List[str]] = None
     occasions: Optional[List[str]] = None
+    styles: Optional[List[str]] = None
     notes: Optional[str] = None
     createdAt: Optional[str] = None
 

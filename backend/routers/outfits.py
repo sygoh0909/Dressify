@@ -18,8 +18,8 @@ class ClothingItem(BaseModel):
     subCategory: Optional[str] = None
     image: str
     colors: Optional[List[str]] = None
-    seasons: Optional[List[str]] = None
     occasions: Optional[List[str]] = None
+    styles: Optional[List[str]] = None
 
 
 class UserPreferences(BaseModel):
@@ -52,16 +52,6 @@ _SLOT_CATS: dict[str, list[str]] = {
                  "clutch", "crossbody", "shoulder bag"],
     "acc":      ["accessories", "accessory", "jewelry", "scarf",
                  "hat", "belt", "sunglasses", "watch"],
-}
-
-# Season → weather mapping
-_WEATHER_SEASONS: dict[str, list[str]] = {
-    "hot":   ["Summer"],
-    "warm":  ["Summer", "Spring"],
-    "mild":  ["Spring", "Autumn"],
-    "cool":  ["Autumn"],
-    "cold":  ["Winter"],
-    "rainy": ["Autumn", "Winter"],
 }
 
 # Colour compatibility: complementary / analogous pairs (order doesn't matter)
@@ -133,12 +123,6 @@ def _item_score(item: ClothingItem, occasion: str, weather: str,
             score += 3.0
         elif any(occasion.lower() in o for o in occ_lower):
             score += 1.5
-
-    # Season / weather match
-    target_seasons = _WEATHER_SEASONS.get(weather.lower(), ["Spring", "Autumn"])
-    if item.seasons:
-        matches = sum(1 for s in item.seasons if s in target_seasons)
-        score += matches * 2.0
 
     # User colour preference match
     if item.colors and pref_colors:

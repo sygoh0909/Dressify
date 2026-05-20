@@ -16,7 +16,7 @@ const CARD = (width - 48) / 2;
 interface ClothingItem {
   id: string; name: string; category: string;
   subCategory?: string; image: string; colors?: string[];
-  seasons?: string[]; occasions?: string[]; notes?: string;
+  occasions?: string[]; styles?: string[]; notes?: string;
 }
 
 interface Props {
@@ -92,10 +92,16 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   const [editName, setEditName]         = useState('');
   const [editCat, setEditCat]           = useState('');
 
-  const visible = clothingItems.filter(i =>
-    (cat === 'All' || i.category === cat) &&
-    i.name.toLowerCase().includes(query.toLowerCase())
-  );
+  const visible = clothingItems.filter(i => {
+    if (cat !== 'All' && i.category !== cat) return false;
+    if (!query) return true;
+    const q = query.toLowerCase();
+    return (
+      i.name.toLowerCase().includes(q) ||
+      i.category.toLowerCase().includes(q) ||
+      (i.subCategory?.toLowerCase().includes(q) ?? false)
+    );
+  });
 
   const openItem = (item: ClothingItem) => {
     if (selectMode) { toggleSelect(item.id); return; }
@@ -118,10 +124,20 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
 
   const doDelete = () => {
     if (!selected) return;
-    const id = selected.id;
-    closeDetail();
-    onFavsChange(favIds.filter(f => f !== id));
-    deleteClothingItem(id);
+    Alert.alert(
+      'Delete item?',
+      `"${selected.name}" will be permanently removed from your wardrobe along with any related outfits.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => {
+          const id = selected.id;
+          closeDetail();
+          onFavsChange(favIds.filter(f => f !== id));
+          deleteClothingItem(id);
+        }},
+      ],
+    );
+    return;
   };
 
   // ── Camera — opens device camera ────────────────────────────
@@ -193,7 +209,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
         <View style={s.searchRow}>
           <Search size={18} color="#9ca3af" style={s.searchIcon} />
           <TextInput
-            placeholder="Search clothes…" value={query} onChangeText={setQuery}
+            placeholder="Search by name or type…" value={query} onChangeText={setQuery}
             style={s.searchInput} placeholderTextColor="#9ca3af"
           />
           {!!query && (
@@ -329,18 +345,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                 </LinearGradient>
               </TouchableOpacity>
 
-              {/* Manual */}
-              <TouchableOpacity
-                onPress={() => { setShowAdd(false); onNavigate('add-items'); }}
-                style={{ alignItems: 'center', paddingVertical: 16 }}
-                activeOpacity={0.75}
-              >
-                <Text style={{ fontSize: 14, fontFamily: 'PlusJakartaSans_500Medium', color: '#a8d8ea' }}>
-                  + Enter details manually
-                </Text>
-              </TouchableOpacity>
-
-              <View style={s.tipsBox}>
+              <View style={[s.tipsBox, { marginTop: 16 }]}>
                 <Text style={s.tipsTitle}>💡 Tips</Text>
                 <Text style={s.tip}>• Good lighting gives better results</Text>
                 <Text style={s.tip}>• Use a plain background</Text>
@@ -424,12 +429,6 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                             <View style={{ marginTop: 14 }}>
                               <Text style={s.viewSub}>Colors</Text>
                               <Text style={s.viewValSm}>{selected.colors.join(', ')}</Text>
-                            </View>
-                          )}
-                          {!!selected.seasons?.length && (
-                            <View style={{ marginTop: 14 }}>
-                              <Text style={s.viewSub}>Season</Text>
-                              <Text style={s.viewValSm}>{selected.seasons.join(', ')}</Text>
                             </View>
                           )}
 

@@ -8,8 +8,8 @@ create table if not exists wardrobe_items (
   "subCategory" text,
   image         text not null,
   colors        text[],
-  seasons       text[],
   occasions     text[],
+  styles        text[],
   notes         text,
   "createdAt"   timestamptz default now()
 );
@@ -54,6 +54,10 @@ create index if not exists calendar_events_user_idx on calendar_events ("userId"
 alter table calendar_events add column if not exists "itemIds" text[];
 alter table calendar_events drop constraint if exists calendar_events_userid_date_key;
 alter table calendar_events add constraint calendar_events_userid_date_key unique ("userId", date);
+
+-- Migration: remove seasons, add styles column
+alter table wardrobe_items drop column if exists seasons;
+alter table wardrobe_items add column if not exists styles text[];
 
 create table if not exists user_preferences (
   "userId" text primary key,

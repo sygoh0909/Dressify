@@ -357,13 +357,15 @@ _NAMED_COLORS: list[tuple[str, tuple[int, int, int]]] = [
     ("Cream",   (255, 253, 208)),
 ]
 
+# Pre-compute numpy array of named colors for vectorized distance
+import numpy as _np_init
+_NAMED_COLORS_ARR = _np_init.array([c[1] for c in _NAMED_COLORS], dtype=_np_init.float32)
+
 def _nearest_color_name(r: int, g: int, b: int) -> str:
-    best, best_dist = "Unknown", float("inf")
-    for name, (nr, ng, nb) in _NAMED_COLORS:
-        d = math.sqrt((r - nr) ** 2 + (g - ng) ** 2 + (b - nb) ** 2)
-        if d < best_dist:
-            best_dist, best = d, name
-    return best
+    import numpy as np
+    pixel = np.array([r, g, b], dtype=np.float32)
+    dists = np.linalg.norm(_NAMED_COLORS_ARR - pixel, axis=1)
+    return _NAMED_COLORS[int(np.argmin(dists))][0]
 
 
 def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
@@ -371,6 +373,8 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
     import numpy as np
 
     img_rgba = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    # Downsample for speed — colour detection doesn't need high res
+    img_rgba = img_rgba.resize((150, 150), Image.LANCZOS)
     arr_rgba = np.array(img_rgba)
     alpha = arr_rgba[:, :, 3]
     arr_rgb = arr_rgba[:, :, :3]
@@ -379,36 +383,52 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
     pixels = arr_rgb[mask].reshape(-1, 3).astype(np.float32)
 
     if len(pixels) < 10:
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((150, 150), Image.LANCZOS)
         arr = np.array(img).reshape(-1, 3).astype(np.float32)
         pixels = arr
 
-    k = min(n, len(pixels))
+    # Filter out near-white/near-black background remnants
+    not_bg = ~(
+        ((pixels > 230).all(axis=1)) |
+        ((pixels < 25).all(axis=1))
+    )
+    fg_pixels = pixels[not_bg]
+    if len(fg_pixels) > 50:
+        pixels = fg_pixels
+
+    # K-means with more clusters for better colour separation
+    k = min(5, len(pixels))
     rng = np.random.default_rng(42)
     centres = pixels[rng.choice(len(pixels), k, replace=False)]
 
-    for _ in range(20):
+    for _ in range(25):
         dists = np.linalg.norm(pixels[:, None, :] - centres[None, :, :], axis=2)
         labels = np.argmin(dists, axis=1)
         new_centres = np.array([
             pixels[labels == j].mean(axis=0) if (labels == j).any() else centres[j]
             for j in range(k)
         ])
-        if np.allclose(centres, new_centres, atol=1.0):
+        if np.allclose(centres, new_centres, atol=0.5):
             break
         centres = new_centres
 
-    counts = [(labels == j).sum() for j in range(k)]
-    order = sorted(range(k), key=lambda j: counts[j], reverse=True)
+    counts = np.array([(labels == j).sum() for j in range(k)])
+    order = np.argsort(-counts)
 
+    # Map each cluster to a named color, keep top N distinct
     seen: set[str] = set()
     names: list[str] = []
     for j in order:
+        # Skip tiny clusters (< 5% of pixels)
+        if counts[j] < len(pixels) * 0.05:
+            continue
         r, g, b = centres[j].astype(int)
         name = _nearest_color_name(int(r), int(g), int(b))
         if name not in seen:
             seen.add(name)
             names.append(name)
+        if len(names) >= n:
+            break
 
     return names or ["Unknown"]
 
@@ -538,15 +558,45 @@ def _infer_seasons(colors: list[str]) -> list[str]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 _OCCASION_PROMPTS = [
-    ("clothing suitable for casual everyday wear", "Casual"),
-    ("clothing suitable for the office or a formal event", "Formal"),
-    ("clothing suitable for a party or night out", "Party"),
-    ("clothing suitable for a romantic date night", "Date Night"),
-    ("athletic or workout clothing", "Workout"),
+    ("clothing for casual everyday wear, relaxed and comfortable", "Casual"),
+    ("clothing for the office or professional work setting", "Work"),
+    ("clothing for a formal event, wedding, or gala", "Formal"),
+    ("clothing for a party, night out, or club", "Party"),
+    ("athletic sportswear or workout clothing", "Sports"),
+    ("clothing for travel, comfortable and practical for trips", "Travel"),
+    ("clothing for a festive celebration or holiday event", "Festive"),
 ]
 
-def _infer_occasions(image_bytes: bytes) -> list[str]:
-    """Use CLIP to detect which occasions a garment suits. Returns multiple."""
+# Rule-based occasion boost from subcategory
+_SUBTYPE_OCCASIONS: dict[str, list[str]] = {
+    "T-Shirt": ["Casual", "Travel", "Sports"],
+    "Tank Top": ["Casual", "Sports"],
+    "Hoodie": ["Casual", "Sports", "Travel"],
+    "Sweater": ["Casual", "Work", "Travel"],
+    "Cardigan": ["Casual", "Work"],
+    "Shirt": ["Work", "Formal", "Casual"],
+    "Blouse": ["Work", "Formal", "Party"],
+    "Jeans": ["Casual", "Travel"],
+    "Joggers": ["Casual", "Sports"],
+    "Leggings": ["Sports", "Casual"],
+    "Shorts": ["Casual", "Sports", "Travel"],
+    "Trousers": ["Work", "Formal"],
+    "Skirt": ["Work", "Casual", "Party"],
+    "Maxi": ["Travel", "Casual", "Festive"],
+    "Mini": ["Party", "Casual"],
+    "Midi": ["Work", "Formal", "Festive"],
+    "Cocktail": ["Party", "Formal", "Festive"],
+    "Evening": ["Formal", "Festive", "Party"],
+    "Jacket": ["Casual", "Work", "Travel"],
+    "Blazer": ["Work", "Formal"],
+    "Coat": ["Work", "Formal", "Travel"],
+    "Vest": ["Casual", "Work"],
+    "Parka": ["Casual", "Travel", "Sports"],
+    "Trench": ["Work", "Formal"],
+}
+
+def _infer_occasions(image_bytes: bytes, sub_category: str = "") -> list[str]:
+    """Use CLIP + subcategory rules to detect occasions. Returns multiple."""
     from PIL import Image
     import numpy as np
 
@@ -554,14 +604,14 @@ def _infer_occasions(image_bytes: bytes) -> list[str]:
         img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
         background = Image.new("RGB", img.size, (255, 255, 255))
         background.paste(img, mask=img.split()[3])
-        img_rgb = background
+        img_rgb = background.resize((224, 224), Image.LANCZOS)
     except Exception:
-        return ["Casual"]
+        return _SUBTYPE_OCCASIONS.get(sub_category, ["Casual"])
 
     try:
         model, processor = _get_clip()
     except Exception:
-        return ["Casual"]
+        return _SUBTYPE_OCCASIONS.get(sub_category, ["Casual"])
 
     prompts = [p[0] for p in _OCCASION_PROMPTS]
     inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
@@ -572,13 +622,20 @@ def _infer_occasions(image_bytes: bytes) -> list[str]:
         logits = outputs.logits_per_image[0]
         probs = logits.softmax(dim=0).numpy()
 
-    # Pick all occasions with probability > 0.12 (garment can suit multiple)
-    occasions = []
+    # Start with CLIP scores
+    scores: dict[str, float] = {}
     for i, prob in enumerate(probs):
-        if float(prob) > 0.12:
-            occasions.append(_OCCASION_PROMPTS[i][1])
+        scores[_OCCASION_PROMPTS[i][1]] = float(prob)
 
-    return occasions if occasions else ["Casual"]
+    # Boost with subcategory rules
+    if sub_category and sub_category in _SUBTYPE_OCCASIONS:
+        for occ in _SUBTYPE_OCCASIONS[sub_category]:
+            scores[occ] = scores.get(occ, 0) + 0.1
+
+    # Pick occasions above threshold
+    occasions = [occ for occ, score in scores.items() if score > 0.15]
+
+    return occasions if occasions else _SUBTYPE_OCCASIONS.get(sub_category, ["Casual"])
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -586,21 +643,22 @@ def _infer_occasions(image_bytes: bytes) -> list[str]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 _SUBTYPE_STYLES: dict[str, list[str]] = {
+    # Main style preferences
     "T-Shirt":   ["casual", "streetwear", "sporty"],
     "Tank Top":  ["casual", "sporty"],
-    "Hoodie":    ["casual", "streetwear", "sporty"],
-    "Sweater":   ["casual", "minimalist"],
-    "Cardigan":  ["casual", "romantic", "bohemian"],
+    "Hoodie":    ["casual", "streetwear", "sporty", "cozy"],
+    "Sweater":   ["casual", "minimalist", "cozy"],
+    "Cardigan":  ["casual", "romantic", "bohemian", "cozy", "layered"],
     "Shirt":     ["formal", "minimalist", "preppy"],
     "Blouse":    ["formal", "romantic", "elegant"],
-    "Jeans":     ["casual", "streetwear"],
-    "Joggers":   ["casual", "sporty", "streetwear"],
-    "Leggings":  ["sporty", "casual"],
+    "Jeans":     ["casual", "streetwear", "edgy"],
+    "Joggers":   ["casual", "sporty", "streetwear", "cozy"],
+    "Leggings":  ["sporty", "casual", "cozy"],
     "Shorts":    ["casual", "sporty", "streetwear"],
-    "Trousers":  ["formal", "minimalist", "preppy"],
+    "Trousers":  ["formal", "minimalist", "preppy", "elegant"],
     "Skirt":     ["romantic", "preppy", "elegant"],
     "Maxi":      ["romantic", "bohemian", "elegant"],
-    "Mini":      ["casual", "romantic"],
+    "Mini":      ["casual", "romantic", "edgy"],
     "Midi":      ["elegant", "romantic", "minimalist"],
     "Cocktail":  ["formal", "elegant"],
     "Evening":   ["formal", "elegant"],
@@ -609,14 +667,14 @@ _SUBTYPE_STYLES: dict[str, list[str]] = {
     "Flats":     ["minimalist", "casual"],
     "Loafers":   ["formal", "preppy", "minimalist"],
     "Heels":     ["formal", "elegant", "romantic"],
-    "Boots":     ["casual", "streetwear", "edgy"],
+    "Boots":     ["casual", "streetwear", "edgy", "layered"],
     "Sandals":   ["casual", "bohemian"],
-    "Jacket":    ["casual", "streetwear", "edgy"],
-    "Blazer":    ["formal", "preppy", "minimalist"],
-    "Coat":      ["formal", "minimalist", "elegant"],
-    "Vest":      ["casual", "preppy"],
-    "Parka":     ["casual", "sporty"],
-    "Trench":    ["formal", "elegant", "minimalist"],
+    "Jacket":    ["casual", "streetwear", "edgy", "layered"],
+    "Blazer":    ["formal", "preppy", "minimalist", "layered"],
+    "Coat":      ["formal", "minimalist", "elegant", "layered"],
+    "Vest":      ["casual", "preppy", "layered"],
+    "Parka":     ["casual", "sporty", "cozy"],
+    "Trench":    ["formal", "elegant", "minimalist", "layered"],
     "Backpack":  ["casual", "streetwear", "sporty"],
     "Tote":      ["minimalist", "casual"],
     "Handbag":   ["formal", "elegant"],
@@ -626,7 +684,10 @@ _SUBTYPE_STYLES: dict[str, list[str]] = {
 }
 
 def _infer_styles(sub_category: str, colors: list[str]) -> list[str]:
-    """Infer style tags from subcategory and color palette."""
+    """Infer style tags from subcategory and color palette.
+    Returns both main styles (casual, formal, minimalist, streetwear, romantic, sporty)
+    and other preference styles (cozy, elegant, edgy, bohemian, preppy, layered).
+    """
     styles: set[str] = set()
     if sub_category and sub_category in _SUBTYPE_STYLES:
         styles.update(_SUBTYPE_STYLES[sub_category])
@@ -634,15 +695,20 @@ def _infer_styles(sub_category: str, colors: list[str]) -> list[str]:
     dark_colors = {"Black", "Navy", "Gray"}
     light_colors = {"White", "Beige", "Lavender", "Pink"}
     bold_colors = {"Red", "Orange", "Yellow", "Purple", "Green", "Blue"}
+    warm_colors = {"Brown", "Beige", "Orange", "Red"}
 
     if colors:
         if all(c in dark_colors for c in colors):
             styles.discard("bohemian")
             styles.add("minimalist")
+            styles.add("edgy")
         if any(c in bold_colors for c in colors):
             styles.add("streetwear")
         if all(c in light_colors for c in colors):
             styles.add("romantic")
+            styles.add("elegant")
+        if all(c in warm_colors | {"Beige", "Green"} for c in colors):
+            styles.add("bohemian")
 
     return sorted(styles) if styles else ["casual"]
 
@@ -651,12 +717,75 @@ def _infer_styles(sub_category: str, colors: list[str]) -> list[str]:
 # Full clothing analysis — operates on bg-removed PNG bytes
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
+    """Combined CLIP call for category + occasion detection (one forward pass)."""
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[3])
+        img_rgb = background.resize((224, 224), Image.LANCZOS)
+    except Exception:
+        return ("", "", ["Casual"])
+
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return ("", "", ["Casual"])
+
+    # Combine all prompts into one batch
+    cat_prompts = [label[0] for label in _CLIP_LABELS]
+    occ_prompts = [p[0] for p in _OCCASION_PROMPTS]
+    all_prompts = cat_prompts + occ_prompts
+    cat_count = len(cat_prompts)
+
+    inputs = processor(text=all_prompts, images=img_rgb, return_tensors="pt", padding=True)
+
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0]
+        all_probs = logits.numpy()
+
+    # Category: softmax over category prompts only
+    cat_logits = all_probs[:cat_count]
+    cat_exp = np.exp(cat_logits - cat_logits.max())
+    cat_probs = cat_exp / cat_exp.sum()
+    best_idx = int(np.argmax(cat_probs))
+    confidence = float(cat_probs[best_idx])
+
+    if confidence < 0.15:
+        category, sub_category = "", ""
+    else:
+        _, category, sub_category = _CLIP_LABELS[best_idx]
+
+    # Occasion: softmax over occasion prompts only
+    occ_logits = all_probs[cat_count:]
+    occ_exp = np.exp(occ_logits - occ_logits.max())
+    occ_probs = occ_exp / occ_exp.sum()
+
+    scores: dict[str, float] = {}
+    for i, prob in enumerate(occ_probs):
+        scores[_OCCASION_PROMPTS[i][1]] = float(prob)
+
+    # Boost with subcategory rules
+    if sub_category and sub_category in _SUBTYPE_OCCASIONS:
+        for occ in _SUBTYPE_OCCASIONS[sub_category]:
+            scores[occ] = scores.get(occ, 0) + 0.1
+
+    occasions = [occ for occ, score in scores.items() if score > 0.15]
+    if not occasions:
+        occasions = _SUBTYPE_OCCASIONS.get(sub_category, ["Casual"])
+
+    return (category, sub_category, occasions)
+
+
 def _analyze_clothing(image_bytes: bytes) -> dict:
     colors   = _extract_colors(image_bytes, n=3)
-    category, sub_category = _classify_category(image_bytes)
+    category, sub_category, occasions = _classify_and_occasions(image_bytes)
     pattern  = _detect_pattern(image_bytes)
-    seasons  = _infer_seasons(colors)
-    occasions = _infer_occasions(image_bytes)
     styles   = _infer_styles(sub_category, colors)
 
     primary_color = colors[0] if colors else "Unknown"
@@ -691,7 +820,6 @@ def _analyze_clothing(image_bytes: bytes) -> dict:
         "colors": colors,
         "pattern": pattern,
         "material": "",
-        "seasons": seasons,
         "occasions": occasions,
         "styles": styles,
         "fit": fit,
@@ -933,8 +1061,7 @@ async def add_and_analyze(
     visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
 
     colors = _extract_colors(processed_bytes, n=3)
-    category, sub_category = _classify_category(processed_bytes)
-    occasions = _infer_occasions(processed_bytes)
+    category, sub_category, occasions = _classify_and_occasions(processed_bytes)
     styles = _infer_styles(sub_category, colors)
     primary_color = colors[0] if colors else "Unknown"
 

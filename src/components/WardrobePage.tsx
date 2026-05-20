@@ -167,6 +167,7 @@ interface WardrobePageProps {
   onBgRemovedCache?: (updater: (prev: Record<string, string>) => Record<string, string>) => void;
   savedOutfits?: SavedOutfit[];
   favOutfits?: SavedOutfit[];
+  onSavedOutfitsChange?: (outfits: SavedOutfit[]) => void;
 }
 
 // ── Draggable canvas item ──────────────────────────────────────
@@ -240,7 +241,7 @@ function DraggableItem({
 }
 
 // ── Main component ─────────────────────────────────────────────
-export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange, bgRemovedCache = {}, onBgRemovedCache, savedOutfits = [], favOutfits = [] }: WardrobePageProps) {
+export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange, bgRemovedCache = {}, onBgRemovedCache, savedOutfits = [], favOutfits = [], onSavedOutfitsChange }: WardrobePageProps) {
   const [selectedCat, setSelectedCat] = useState<Cat>('Tops');
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [showSave, setShowSave]       = useState(false);
@@ -365,11 +366,14 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
     if (!outfitName.trim() || saving) return;
     setSaving(true);
     try {
-      await saveOutfit({
+      const result = await saveOutfit({
         name: outfitName.trim(),
         itemIds: canvasItems.map(ci => ci.item.id),
         occasion: undefined,
       });
+      if (onSavedOutfitsChange && result) {
+        onSavedOutfitsChange([...savedOutfits, result]);
+      }
       setSaved(true);
       setTimeout(() => {
         setSaved(false); setSaving(false);

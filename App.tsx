@@ -41,7 +41,7 @@ SplashScreen.preventAutoHideAsync();
 export interface ClothingItem {
   id: string; name: string; category: string;
   subCategory?: string; image: string; colors?: string[];
-  seasons?: string[]; occasions?: string[]; styles?: string[];
+  occasions?: string[]; styles?: string[];
   notes?: string; userId?: string; createdAt?: string;
 }
 
@@ -344,7 +344,7 @@ function AppInner() {
     case 'home':
       return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} bulkDeleteItems={bulkDeleteItems} favIds={favIds} onFavsChange={setFavIds} />;
     case 'wardrobe':
-      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} savedOutfits={savedOutfits} favOutfits={favOutfits} />;
+      return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} savedOutfits={savedOutfits} favOutfits={favOutfits} onSavedOutfitsChange={setSavedOutfits} />;
     case 'outfits':
       return <OutfitRecommendationsSwipe
         onNavigate={nav} clothingItems={items}
@@ -354,6 +354,7 @@ function AppInner() {
           setRecoQueue(queue); setRecoIdx(idx);
           setRecoLiked(liked); setRecoPhase(phase);
         }}
+        onFavAdded={(fav) => setFavOutfits(prev => [...prev, { ...fav, compositeImageUrl: undefined }])}
       />;
     case 'calendar':
       return <CalendarPage onNavigate={nav} outfitToSchedule={navData} clothingItems={items} persistedPlans={calPlans} onPlansChange={setCalPlans} />;

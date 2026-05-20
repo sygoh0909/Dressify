@@ -92,7 +92,7 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
   visible: boolean; onClose: () => void; onSuccess: () => void;
   onSwitchSignup: () => void; onGoogle: () => void;
 }) {
-  const { signIn } = useAuth();
+  const { signIn, resetPassword } = useAuth();
   const [email, setEmail]       = useState('');
   const [pw, setPw]             = useState('');
   const [busy, setBusy]         = useState(false);
@@ -105,6 +105,22 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
     setBusy(false);
     if (error) { setErr(error); return; }
     onClose(); onSuccess();
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setErr('Enter your email address first, then tap Forgot Password');
+      return;
+    }
+    setBusy(true); setErr('');
+    const { error } = await resetPassword(email);
+    setBusy(false);
+    if (error) { setErr(error); return; }
+    Alert.alert(
+      'Reset link sent',
+      'Check your email for a password reset link.',
+      [{ text: 'OK' }],
+    );
   };
 
   return (
@@ -162,7 +178,13 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
             <Text style={[s.label, { marginTop: 14 }]}>Password</Text>
             <PwInput value={pw} onChange={setPw} placeholder="Enter your password" />
 
-            <TouchableOpacity onPress={submit} disabled={busy} activeOpacity={0.85} style={{ marginTop: 20 }}>
+            <TouchableOpacity onPress={handleForgotPassword} style={{ alignSelf: 'flex-end', marginTop: 8 }}>
+              <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#f8c0c8' }}>
+                Forgot Password?
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={submit} disabled={busy} activeOpacity={0.85} style={{ marginTop: 14 }}>
               <LinearGradient
                 colors={['#f8c0c8', '#a8d8ea']}
                 start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
@@ -188,11 +210,11 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
 }
 
 // ── Sign Up Modal ─────────────────────────────────────────────
-function SignupModal({ visible, onClose, onSwitchLogin, onGoogle }: {
-  visible: boolean; onClose: () => void;
+function SignupModal({ visible, onClose, onSuccess, onSwitchLogin, onGoogle }: {
+  visible: boolean; onClose: () => void; onSuccess: () => void;
   onSwitchLogin: () => void; onGoogle: () => void;
 }) {
-  const { signUp } = useAuth();
+  const { signUp, signIn } = useAuth();
   const [name, setName]   = useState('');
   const [email, setEmail] = useState('');
   const [pw, setPw]       = useState('');
@@ -206,13 +228,25 @@ function SignupModal({ visible, onClose, onSwitchLogin, onGoogle }: {
     if (pw !== pw2) { setErr('Passwords do not match'); return; }
     setBusy(true); setErr('');
     const { error } = await signUp(email, pw, name);
+    if (error === 'ALREADY_REGISTERED') {
+      setBusy(false);
+      setErr('This email is already registered. Please log in instead.');
+      return;
+    }
+    if (error) { setBusy(false); setErr(error); return; }
+    // Auto-login after successful registration
+    const { error: loginErr } = await signIn(email, pw);
     setBusy(false);
-    if (error) { setErr(error); return; }
-    Alert.alert(
-      'Check your email! 📧',
-      'We sent a confirmation link. Click it then come back and log in.',
-      [{ text: 'OK', onPress: () => { onClose(); onSwitchLogin(); } }]
-    );
+    if (loginErr) {
+      // If auto-login fails (e.g. email confirmation required), fall back
+      Alert.alert(
+        'Check your email! 📧',
+        'We sent a confirmation link. Click it then come back and log in.',
+        [{ text: 'OK', onPress: () => { onClose(); onSwitchLogin(); } }]
+      );
+      return;
+    }
+    onClose(); onSuccess();
   };
 
   return (
@@ -252,6 +286,13 @@ function SignupModal({ visible, onClose, onSwitchLogin, onGoogle }: {
             {!!err && (
               <View style={s.errBox}>
                 <Text style={s.errTxt}>⚠️  {err}</Text>
+                {err.includes('already registered') && (
+                  <TouchableOpacity onPress={() => { onClose(); onSwitchLogin(); }} style={{ marginTop: 8 }}>
+                    <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#f8c0c8' }}>
+                      Go to Login →
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 
@@ -394,6 +435,7 @@ export function WelcomeScreen({ onGetStarted }: Props) {
       <SignupModal
         visible={showSignup}
         onClose={() => setShowSignup(false)}
+        onSuccess={onGetStarted}
         onSwitchLogin={() => setShowLogin(true)}
         onGoogle={handleGoogle}
       />

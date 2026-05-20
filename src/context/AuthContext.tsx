@@ -14,6 +14,7 @@ interface AuthContextType {
   signUp: (email: string, password: string, name: string) => Promise<{ error: string | null }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signInWithGoogle: () => Promise<{ error: string | null }>;
+  resetPassword: (email: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -47,7 +48,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       options: { data: { full_name: name } },
     });
-    return { error: error?.message ?? null };
+    if (error) return { error: error.message };
+    // Supabase returns a user with identities=[] when email is already registered
+    if (data.user && data.user.identities && data.user.identities.length === 0) {
+      return { error: 'ALREADY_REGISTERED' };
+    }
+    return { error: null };
   };
 
   // ── Email Sign In ──────────────────────────────────────────
@@ -119,6 +125,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // ── Reset Password ──────────────────────────────────────────
+  const resetPassword = async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email.trim().toLowerCase(),
+    );
+    return { error: error?.message ?? null };
+  };
+
   // ── Sign Out ───────────────────────────────────────────────
   // Clears the Supabase session — onAuthStateChange fires and
   // sets user/session to null, which App.tsx watches to redirect
@@ -130,7 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signInWithGoogle, resetPassword, signOut }}>
       {children}
     </AuthContext.Provider>
   );

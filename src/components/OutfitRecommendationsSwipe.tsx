@@ -40,6 +40,7 @@ interface OutfitRecommendationsSwipeProps {
     liked: RecommendedOutfit[],
     phase: 'filter' | 'swiping' | 'finished',
   ) => void;
+  onFavAdded?: (fav: { id: string; name: string; itemIds: string[]; occasion?: string }) => void;
 }
 
 // ── Slot mapping ───────────────────────────────────────────────
@@ -144,32 +145,6 @@ const PALETTE_COLORS: Record<string, string[]> = {
   'bright':       ['Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'],
 };
 
-// Occasion-to-color associations — colors that suit each occasion
-const OCCASION_COLORS: Record<string, string[]> = {
-  'Formal':  ['Black', 'Navy', 'White', 'Gray', 'Beige'],
-  'Work':    ['Black', 'Navy', 'White', 'Gray', 'Beige', 'Blue', 'Brown'],
-  'Party':   ['Black', 'Red', 'Pink', 'Purple', 'Navy', 'White'],
-  'Festive': ['Red', 'Green', 'Purple', 'Pink', 'Navy', 'Black', 'White'],
-  'Sports':  ['Black', 'White', 'Gray', 'Blue', 'Green', 'Orange'],
-  'Casual':  [],
-  'Travel':  [],
-};
-
-// Subcategories excluded per occasion
-const OCCASION_EXCLUDED_SUBCATS: Record<string, string[]> = {
-  'Casual':   [],
-  'Work':     ['Shorts', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
-  'Formal':   ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
-  'Party':    ['Joggers', 'Leggings', 'Hoodie'],
-  'Sports':   [],
-  'Travel':   [],
-  'Festive':  ['Shorts', 'T-Shirt', 'Tank Top', 'Hoodie', 'Joggers', 'Leggings'],
-};
-
-const SPORTS_ALLOWED_SUBCATS = new Set([
-  'T-Shirt', 'Tank Top', 'Hoodie', 'Shorts', 'Leggings', 'Joggers',
-]);
-const SPORTS_ALLOWED_CATS = new Set(['Tops', 'Bottoms', 'Outerwear']);
 
 function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
   if (!occasions.length) return true;
@@ -178,22 +153,6 @@ function itemMatchesOccasion(item: ClothingItem, occasions: string[]): boolean {
   return item.occasions.some(oc => allowed.includes(oc));
 }
 
-function itemSuitsOccasion(item: ClothingItem, occasions: string[]): boolean {
-  if (!occasions.length) return true;
-  for (const occ of occasions) {
-    if (occ === 'Sports') {
-      if (item.subCategory) {
-        if (!SPORTS_ALLOWED_SUBCATS.has(item.subCategory)) return false;
-      } else if (!SPORTS_ALLOWED_CATS.has(item.category)) {
-        return false;
-      }
-    } else {
-      const excluded = OCCASION_EXCLUDED_SUBCATS[occ] ?? [];
-      if (item.subCategory && excluded.includes(item.subCategory)) return false;
-    }
-  }
-  return true;
-}
 
 function getFormality(item: ClothingItem): number {
   if (item.subCategory && SUBTYPE_FORMALITY[item.subCategory] !== undefined) {
@@ -288,94 +247,45 @@ function buildOutfits(
   selStyles: string[] = [],
   maxOutfits = MAX_OUTFITS,
 ): BuildResult {
-  // ── Garment-type filter (hard rules) ──
-  const garmentFiltered = occasions.length
-    ? items.filter(i => itemSuitsOccasion(i, occasions))
-    : items;
-  const afterGarment = garmentFiltered.length >= 2 ? garmentFiltered : items;
-
-  // ── Occasion tag filter ──
-  const occasionFiltered = occasions.length
-    ? afterGarment.filter(i => itemMatchesOccasion(i, occasions))
-    : afterGarment;
-  const noOccasionMatch = occasions.length > 0 &&
-    occasionFiltered.filter(i => i.occasions?.length).length === 0;
-  const pool = occasionFiltered.length >= 2 ? occasionFiltered : afterGarment;
-
-  // ── Style preference (soft scoring only — never hard-filter) ──
-  const stylePool = pool;
+  // ── Occasion filter: just check tags ──
+  let pool = items;
+  const noOccasionMatch = false;
   const noStyleMatch = false;
 
-  // ── Colour filter ──
-  // If user selected specific colors, filter to items matching those colors.
-  // If no colors selected, fall back to occasion-color association.
-  // If neither colors nor occasion colors apply, use style preference palette.
-  // If nothing at all, randomize (no color filter).
-  let effectiveColors = [...colors];
-  if (!effectiveColors.length && occasions.length) {
-    const occasionSuggested = occasions.flatMap(o => OCCASION_COLORS[o] ?? []);
-    if (occasionSuggested.length) effectiveColors = [...new Set(occasionSuggested)];
-  }
-  if (!effectiveColors.length && userPrefs.colors.length) {
-    effectiveColors = userPrefs.colors.flatMap(p => PALETTE_COLORS[p] ?? []);
+  if (occasions.length) {
+    const tagged = items.filter(i => itemMatchesOccasion(i, occasions));
+    const hasTop = tagged.some(i => i.category === 'Tops' || i.category === 'Dresses');
+    const hasBottom = tagged.some(i => i.category === 'Bottoms');
+    const canForm = (hasTop && hasBottom) || tagged.some(i => i.category === 'Dresses');
+    if (!canForm) {
+      return { outfits: [], noColorMatch: false, suggestedColors: [], noOccasionMatch: true, noStyleMatch: false };
+    }
+    pool = tagged;
   }
 
-  let colorPool = stylePool;
+  // ── Colour: check if any items even have the selected colors ──
   let noColorMatch = false;
   let suggestedColors: string[] = [];
 
-  if (effectiveColors.length) {
-    const colorSet = new Set(effectiveColors);
-    const strict = stylePool.filter(i => {
-      if (!i.colors?.length) return false;
-      const matchCount = i.colors.filter(c => colorSet.has(c)).length;
-      const nonMatchCount = i.colors.filter(c => !colorSet.has(c)).length;
-      return matchCount > nonMatchCount;
-    });
-    const hasTop = strict.some(i => i.category === 'Tops' || i.category === 'Dresses');
-    const hasBottom = strict.some(i => i.category === 'Bottoms');
-    const canFormOutfit = (hasTop && hasBottom) || strict.some(i => i.category === 'Dresses');
-    if (!canFormOutfit) {
-      // Only show warning if user explicitly selected colors (not occasion/pref derived)
-      if (colors.length) {
-        noColorMatch = true;
-        const similar = colors.flatMap(c => COLOR_SIMILAR[c] ?? []);
-        const inWardrobe = new Set(stylePool.flatMap(i => i.colors ?? []));
-        suggestedColors = [...new Set(similar.filter(c => inWardrobe.has(c)))].slice(0, 4);
-      }
-      // If occasion/pref colors don't match, just skip color filtering (randomize)
-    } else {
-      colorPool = strict;
+  if (colors.length) {
+    const hasAny = pool.some(i => i.colors?.some(c => colors.includes(c)));
+    if (!hasAny) {
+      noColorMatch = true;
+      const similar = colors.flatMap(c => COLOR_SIMILAR[c] ?? []);
+      const inWardrobe = new Set(pool.flatMap(i => i.colors ?? []));
+      suggestedColors = [...new Set(similar.filter(c => inWardrobe.has(c)))].slice(0, 4);
+      return { outfits: [], noColorMatch, suggestedColors, noOccasionMatch: false, noStyleMatch: false };
     }
   }
 
-  // ── Bucket items by slot ──
-  // When a color filter is active, only allow pairing items whose colors are
-  // predominantly within the selected colors
-  const activeColorSet = new Set(effectiveColors);
-  const pairingItems = effectiveColors.length
-    ? stylePool.filter(i => {
-        if (colorPool.includes(i)) return false;
-        if (!i.colors?.length) return false;
-        const matchCount = i.colors.filter(c => activeColorSet.has(c)).length;
-        const nonMatchCount = i.colors.filter(c => !activeColorSet.has(c)).length;
-        return matchCount > nonMatchCount;
-      })
-    : [];
+  // Determine preference colors (used when no explicit color filter chosen)
+  const prefColorNames = userPrefs.colors.flatMap(p => PALETTE_COLORS[p] ?? []);
 
+  // ── Bucket items by slot (use full pool — color filtering happens at outfit level) ──
   const buckets: Record<string, ClothingItem[]> = {};
-  for (const item of colorPool) {
+  for (const item of pool) {
     const slot = CAT_SLOT[item.category] ?? 'other';
     (buckets[slot] ??= []).push(item);
-  }
-  // Fill empty slots with items that match the selected colors
-  if (effectiveColors.length) {
-    for (const item of pairingItems) {
-      const slot = CAT_SLOT[item.category] ?? 'other';
-      if (!buckets[slot] || buckets[slot].length === 0) {
-        (buckets[slot] ??= []).push(item);
-      }
-    }
   }
 
   const tops      = buckets.top      ?? [];
@@ -428,10 +338,24 @@ function buildOutfits(
       score += (palAffinities.reduce((a, b) => a + b, 0) / palAffinities.length) * 15;
     }
 
-    // Filter color match bonus
-    if (effectiveColors.length) {
-      const matching = pieces.filter(p => p.colors?.some(c => effectiveColors.includes(c)));
-      score += (matching.length / pieces.length) * 10;
+    // Color tag match bonus
+    if (colors.length) {
+      const colorSet = new Set(colors);
+      let colorScore = 0;
+      for (const p of pieces) {
+        if (!p.colors?.length) continue;
+        const matchCount = p.colors.filter(c => colorSet.has(c)).length;
+        if (matchCount > 0 && matchCount >= p.colors.length / 2) colorScore += 3;
+        else if (matchCount > 0) colorScore += 1;
+      }
+      score += colorScore * 3;
+    }
+
+    // Occasion tag match bonus
+    if (occasions.length) {
+      const allowed = occasions.flatMap(o => OCCASION_MAP[o] ?? [o]);
+      const taggedCount = pieces.filter(p => p.occasions?.some(oc => allowed.includes(oc))).length;
+      score += taggedCount * 5;
     }
 
     // Outfit-level style coherence — reward pieces that share a common style
@@ -470,6 +394,25 @@ function buildOutfits(
     }
   }
 
+  // ── Filter outfits by color at outfit level ──
+  // If user selected colors: at least one piece in the outfit must have that color
+  // If no colors selected but user has palette prefs: at least one piece should match (soft — prefer but don't discard)
+  if (colors.length) {
+    const colorSet = new Set(colors);
+    const filtered = candidates.filter(c =>
+      c.pieces.some(p => p.colors?.some(col => colorSet.has(col)))
+    );
+    candidates.length = 0;
+    candidates.push(...filtered);
+  } else if (prefColorNames.length) {
+    // Boost outfits that contain preference colors (scored higher, not filtered out)
+    const prefSet = new Set(prefColorNames);
+    for (const c of candidates) {
+      const hasPrefColor = c.pieces.some(p => p.colors?.some(col => prefSet.has(col)));
+      if (hasPrefColor) c.score += 20;
+    }
+  }
+
   // Sort by score (best first) and take top N, but ensure variety
   candidates.sort((a, b) => b.score - a.score);
 
@@ -487,6 +430,13 @@ function buildOutfits(
     results.push(c.pieces);
     if (topId) topCount[topId] = (topCount[topId] ?? 0) + 1;
     if (botId) bottomCount[botId] = (bottomCount[botId] ?? 0) + 1;
+  }
+
+  if (results.length === 0 && colors.length) {
+    noColorMatch = true;
+    const similar = colors.flatMap(c => COLOR_SIMILAR[c] ?? []);
+    const inWardrobe = new Set(pool.flatMap(i => i.colors ?? []));
+    suggestedColors = [...new Set(similar.filter(c => inWardrobe.has(c)))].slice(0, 4);
   }
 
   // Only use the unfiltered fallback when NO filters are active
@@ -687,7 +637,7 @@ const dp = StyleSheet.create({
 export function OutfitRecommendationsSwipe({
   onNavigate, clothingItems,
   persistedQueue, persistedIdx, persistedLiked, persistedPhase,
-  onStateChange,
+  onStateChange, onFavAdded,
 }: OutfitRecommendationsSwipeProps) {
   const [phase, setPhase]           = useState<'filter' | 'swiping' | 'finished'>(persistedPhase);
   const [currentIdx, setCurrentIdx] = useState(persistedIdx);
@@ -753,11 +703,22 @@ export function OutfitRecommendationsSwipe({
         Alert.alert('Already in favourites', 'This outfit combination is already saved to your favourites.');
       } else {
         savedFavItemSets.current = [...savedFavItemSets.current, [...outfit.itemIds].sort()];
-        addFavourite({ name: outfit.name, itemIds: outfit.itemIds, occasion: outfit.occasion }).catch(() => {});
+        addFavourite({ name: outfit.name, itemIds: outfit.itemIds, occasion: outfit.occasion })
+          .then((saved) => {
+            if (onFavAdded) {
+              onFavAdded({
+                id: saved?.id ?? outfit.id,
+                name: outfit.name,
+                itemIds: outfit.itemIds,
+                occasion: outfit.occasion,
+              });
+            }
+          })
+          .catch(() => {});
       }
     }
     const toX = dir === 'right' ? width + 100 : -width - 100;
-    Animated.timing(pan, { toValue: { x: toX, y: 0 }, duration: 260, useNativeDriver: false }).start(() => {
+    Animated.timing(pan, { toValue: { x: toX, y: 0 }, duration: 200, useNativeDriver: false }).start(() => {
       pan.setValue({ x: 0, y: 0 });
       const next = idx + 1;
       stateRef.current.currentIdx = next;
@@ -775,7 +736,7 @@ export function OutfitRecommendationsSwipe({
     onPanResponderRelease: (_, g) => {
       if (g.dx > SWIPE_THRESHOLD) doAdvance('right');
       else if (g.dx < -SWIPE_THRESHOLD) doAdvance('left');
-      else Animated.spring(pan, { toValue: { x: 0, y: 0 }, useNativeDriver: false }).start();
+      else Animated.spring(pan, { toValue: { x: 0, y: 0 }, useNativeDriver: false, speed: 20, bounciness: 6 }).start();
     },
   })).current;
 

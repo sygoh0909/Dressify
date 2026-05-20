@@ -79,6 +79,7 @@ interface BatchDraft {
   subCategory: string;
   colors: string[];
   occasions: string[];
+  styles: string[];
   status: 'analyzing' | 'ready' | 'error' | 'saved';
   error?: string;
   expanded: boolean;
@@ -257,7 +258,7 @@ function BatchReviewScreen({
   const [drafts, setDrafts] = useState<BatchDraft[]>(
     imageUris.map(uri => ({
       uri, name: '', category: '', subCategory: '',
-      colors: [], occasions: [],
+      colors: [], occasions: [], styles: [],
       status: 'analyzing', expanded: false, skip: false,
     }))
   );
@@ -281,6 +282,7 @@ function BatchReviewScreen({
               ? result.item.subCategory : '',
             colors: result.item.colors?.filter(c => COLORS.some(col => col.name === c)) ?? [],
             occasions: result.item.occasions?.filter((o: string) => OUTFIT_OCCASIONS.includes(o as any)) ?? [],
+            styles: result.item.styles ?? [],
             expanded: !detected, // auto-expand if category not detected
           }));
         })
@@ -307,7 +309,12 @@ function BatchReviewScreen({
     let saved = 0;
     for (const d of toSave) {
       try {
-        const imageUrl = await uploadClothingImage(d.uri);
+        const uploaded = await uploadClothingImage(d.uri);
+        let imageUrl = uploaded;
+        try {
+          const noBg = await removeBgFromUrl(uploaded);
+          if (noBg) imageUrl = noBg;
+        } catch {}
         await addClothingItem({
           name: d.name.trim(),
           category: d.category,
@@ -315,6 +322,7 @@ function BatchReviewScreen({
           image: imageUrl,
           colors: d.colors,
           occasions: d.occasions,
+          styles: d.styles,
         });
         setDrafts(prev => prev.map(x => x.uri === d.uri ? { ...x, status: 'saved' } : x));
         saved++;
@@ -467,6 +475,7 @@ function SingleAddPage({
   const [subCategory, setSubCategory] = useState(editItem?.subCategory ?? '');
   const [selColors, setSelColors]     = useState<string[]>(editItem?.colors ?? []);
   const [selOccasions, setSelOccasions] = useState<string[]>(editItem?.occasions ?? []);
+  const [detectedStyles, setDetectedStyles] = useState<string[]>(editItem?.styles ?? []);
   const [notes, setNotes]             = useState(editItem?.notes ?? '');
   const [imageUri, setImageUri]       = useState(initialImageUri || editItem?.image || '');
   const [bgRemovedUri, setBgRemovedUri] = useState<string | null>(null); // null = not done yet
@@ -564,6 +573,7 @@ function SingleAddPage({
           setSubCategory(result.item.subCategory);
         }
         if (result.item.occasions?.length) setSelOccasions(result.item.occasions.filter((o: string) => OUTFIT_OCCASIONS.includes(o as any)));
+        if (result.item.styles?.length) setDetectedStyles(result.item.styles);
       }
     } catch (err: any) {
       const isNetwork = err.name === 'AbortError' || err.message?.includes('Network') || err.message?.includes('fetch');
@@ -633,6 +643,7 @@ function SingleAddPage({
         subCategory: subCategory || undefined,
         image: imageUrl || '',
         colors: selColors, occasions: selOccasions,
+        styles: detectedStyles.length ? detectedStyles : undefined,
         notes: notes.trim() || undefined,
       };
       if (isEdit && editItem && updateClothingItem) {
@@ -651,8 +662,17 @@ function SingleAddPage({
 
   const handleDelete = () => {
     if (!editItem || !deleteClothingItem) return;
-    onNavigate('home');
-    deleteClothingItem(editItem.id);
+    Alert.alert(
+      'Delete item?',
+      `"${editItem.name}" will be permanently removed from your wardrobe along with any related outfits.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => {
+          onNavigate('home');
+          deleteClothingItem(editItem.id);
+        }},
+      ],
+    );
   };
 
   const canSave = name.trim().length > 0 && category.length > 0 && !saving && !bgRemoving
