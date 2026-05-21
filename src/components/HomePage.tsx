@@ -273,7 +273,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
               >
                 <View style={s.cardImg}>
                   {item.image
-                    ? <Image source={item.image} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" recyclingKey={item.id} />
+                    ? <Image source={item.image} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" recyclingKey={item.id} />
                     : (
                       <>
                         <LinearGradient colors={['#fdf2f8', '#e0f3ff']} style={StyleSheet.absoluteFill} />
@@ -379,7 +379,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
                       {/* Image */}
                       <View style={s.detailImg}>
                         {selected.image
-                          ? <Image source={selected.image} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" />
+                          ? <Image source={selected.image} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" />
                           : (
                             <LinearGradient colors={['#fdf2f8', '#e0f3ff']} style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
                               <Text style={{ fontSize: 64 }}>{emojiFor(selected.category)}</Text>

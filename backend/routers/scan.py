@@ -351,9 +351,10 @@ def _remove_background(image_bytes: bytes) -> bytes:
 
 def _auto_crop(image_bytes: bytes) -> bytes:
     """
-    Auto-crop the bg-removed image to focus on the garment with generous padding.
-    Uses the alpha channel to find the bounding box of non-transparent pixels,
-    then adds 15% margin on each side so nothing is cut off.
+    Auto-crop the bg-removed image only when the garment is small/distant in the
+    frame (occupies less than 60% of image area). When it already fills the frame
+    well, skip cropping to avoid unnecessary enlargement or cut-off on display.
+    Adds 10% padding on each side to ensure nothing is cut off.
     """
     from PIL import Image
     import numpy as np
@@ -378,9 +379,15 @@ def _auto_crop(image_bytes: bytes) -> bytes:
     garment_h = r_max - r_min
     garment_w = c_max - c_min
 
-    # Add 15% padding on each side
-    pad_v = int(garment_h * 0.15)
-    pad_h = int(garment_w * 0.15)
+    # Only crop if garment bounding box occupies less than 60% of image area.
+    # This means the item is far/small and needs cropping to fill the frame.
+    garment_area_ratio = (garment_h * garment_w) / max(h * w, 1)
+    if garment_area_ratio >= 0.60:
+        return image_bytes
+
+    # Add 10% padding on each side for breathing room
+    pad_v = int(garment_h * 0.10)
+    pad_h = int(garment_w * 0.10)
 
     crop_top = max(0, r_min - pad_v)
     crop_bottom = min(h, r_max + pad_v + 1)
@@ -432,7 +439,8 @@ _HSV_COLOR_RULES: list[tuple[str, float, float, float, float, float, float]] = [
     ("Yellow",   50,   20,   0.40, 1.0, 0.60, 1.0),
     ("Green",    130,  40,   0.25, 1.0, 0.20, 1.0),
     ("Teal",     175,  15,   0.30, 1.0, 0.30, 1.0),
-    ("Blue",     215,  40,   0.30, 1.0, 0.30, 1.0),
+    ("Blue",     215,  40,   0.15, 1.0, 0.30, 1.0),
+    ("Blue",     200,  30,   0.10, 0.40, 0.35, 0.75),
     ("Navy",     225,  25,   0.50, 1.0, 0.10, 0.38),
     ("Purple",   280,  40,   0.25, 1.0, 0.25, 1.0),
     ("Lavender", 265,  35,   0.10, 0.45, 0.60, 1.0),
@@ -598,7 +606,7 @@ _CLIP_LABELS = [
     ("a plain cotton t-shirt with round neck and short sleeves, waist length", "Tops", "T-Shirt"),
     ("a feminine blouse with delicate fabric, ruffles or lace details", "Tops", "Blouse"),
     ("a thick knit sweater or wool pullover for cold weather", "Tops", "Sweater"),
-    ("a sleeveless tank top or camisole, an upper body garment without sleeves that covers the chest and torso", "Tops", "Tank Top"),
+    ("a short sleeveless tank top or camisole ending at the waist, only covering the upper chest and torso, no legs visible", "Tops", "Tank Top"),
     ("a hoodie sweatshirt with a drawstring hood", "Tops", "Hoodie"),
     ("a knit cardigan that buttons or opens at the front", "Tops", "Cardigan"),
     # Bottoms — garments covering ONLY the lower body from waist down, no chest coverage
@@ -609,7 +617,7 @@ _CLIP_LABELS = [
     ("tight leggings or yoga pants", "Bottoms", "Leggings"),
     ("joggers or sweatpants", "Bottoms", "Joggers"),
     # Jumpsuits — one-piece with pants
-    ("overalls or dungarees with bib and shoulder straps", "Jumpsuits", "Overalls"),
+    ("long overalls or dungarees with bib front, shoulder straps, and full-length pants covering the legs down to the ankles", "Jumpsuits", "Overalls"),
     ("a romper or playsuit one-piece with shorts", "Jumpsuits", "Romper"),
     ("a jumpsuit one-piece with long pants", "Jumpsuits", "Jumpsuit"),
     # Dresses — one-piece garments that extend below the waist with a skirt
@@ -1097,6 +1105,37 @@ def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
         except Exception:
             pass
 
+    # Shape correction: Tank Top vs Overalls confusion.
+    # Both have thin straps widening into body, but tank tops are short (aspect < 1.4)
+    # and overalls are tall (aspect > 1.7) because they include full-length pants.
+    if category == "Jumpsuits" and sub_category == "Overalls":
+        aspect, _, _ = _get_garment_shape(image_bytes)
+        if aspect < 1.4:
+            # Short garment with straps — tank top, not overalls
+            tank_idx = next((i for i, (_, cat, sub) in enumerate(_CLIP_LABELS)
+                            if cat == "Tops" and sub == "Tank Top"), None)
+            if tank_idx is not None:
+                category, sub_category = "Tops", "Tank Top"
+
+    if category == "Tops" and sub_category == "Tank Top":
+        aspect, _, _ = _get_garment_shape(image_bytes)
+        if aspect > 1.7:
+            # Tall garment with straps — overalls, not tank top
+            overalls_idx = next((i for i, (_, cat, sub) in enumerate(_CLIP_LABELS)
+                                if cat == "Jumpsuits" and sub == "Overalls"), None)
+            if overalls_idx is not None:
+                category, sub_category = "Jumpsuits", "Overalls"
+
+    # Validate subcategory belongs to the detected main category.
+    # If mismatched, pick the best subcategory within the correct category.
+    if category and sub_category:
+        valid_subs = [sub for _, cat, sub in _CLIP_LABELS if cat == category]
+        if sub_category not in valid_subs:
+            cat_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == category]
+            if cat_indices:
+                best_cat_idx = max(cat_indices, key=lambda i: float(cat_probs[i]))
+                sub_category = _CLIP_LABELS[best_cat_idx][2]
+
     # Occasion: softmax over occasion prompts only
     occ_logits = all_probs[cat_count:]
     occ_exp = np.exp(occ_logits - occ_logits.max())
@@ -1418,12 +1457,16 @@ async def add_and_analyze(
             "styles": styles,
         }
 
+        processed_b64 = base64.b64encode(processed_bytes).decode()
+
         return {
             "success": True,
             "quality": quality,
             "item": item,
             "visibilityOk": visibility_ok,
             "visibilityMessage": visibility_msg,
+            "processedImageBase64": processed_b64,
+            "mimeType": "image/png",
         }
 
     loop = asyncio.get_event_loop()

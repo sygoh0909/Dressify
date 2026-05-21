@@ -363,8 +363,25 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
     return all.some(o => [...(o.itemIds ?? [])].sort().join(',') === canvasKey);
   }, [canvasKey, savedOutfits, favOutfits]);
 
+  const validateOutfit = (): string | null => {
+    const hasTop = activeSlots.has('top');
+    const hasBottom = activeSlots.has('bottom');
+    const hasFull = activeSlots.has('full');
+    if (hasFull && (hasTop || hasBottom)) {
+      return 'A dress or jumpsuit is a complete outfit — remove the top/bottom, or remove the dress/jumpsuit and use a top + bottom instead.';
+    }
+    if (!hasFull && !(hasTop && hasBottom)) {
+      if (hasTop && !hasBottom) return 'Add a bottom to complete your outfit, or use a dress/jumpsuit instead.';
+      if (hasBottom && !hasTop) return 'Add a top to complete your outfit, or use a dress/jumpsuit instead.';
+      return 'Add at least a top + bottom, or a dress/jumpsuit to create an outfit.';
+    }
+    return null;
+  };
+
   const handleSave = async () => {
     if (!outfitName.trim() || saving) return;
+    const err = validateOutfit();
+    if (err) { Alert.alert('Incomplete outfit', err); return; }
     setSaving(true);
     try {
       const result = await saveOutfit({
@@ -566,7 +583,11 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
         {count > 0 && (
           <View style={styles.bottomBar}>
             <TouchableOpacity
-              onPress={() => setShowSchedule(true)}
+              onPress={() => {
+                const err = validateOutfit();
+                if (err) { Alert.alert('Incomplete outfit', err); return; }
+                setShowSchedule(true);
+              }}
               style={styles.calBtn} activeOpacity={0.8}
             >
               <Calendar size={18} color="#a8d8ea" />
@@ -574,6 +595,8 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => {
+                const err = validateOutfit();
+                if (err) { Alert.alert('Incomplete outfit', err); return; }
                 if (isDuplicate) {
                   Alert.alert('Already saved', 'This outfit combination is already in your saved outfits.');
                   return;

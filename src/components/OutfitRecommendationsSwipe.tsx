@@ -17,7 +17,7 @@ import type { ClothingItem } from '../../App';
 const { width, height: screenHeight } = Dimensions.get('window');
 const SWIPE_THRESHOLD = width * 0.3;
 const CARD_H = Math.min(420, screenHeight * 0.46);
-const MAX_OUTFITS = 8;
+const MAX_OUTFITS = 5;
 
 // ── Types ──────────────────────────────────────────────────────
 interface RecommendedOutfit {

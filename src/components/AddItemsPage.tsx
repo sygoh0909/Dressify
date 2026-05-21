@@ -41,6 +41,7 @@ async function analyzeImage(imageUri: string, retries = 3): Promise<{
   visibilityOk: boolean;
   visibilityMessage: string;
   qualityIssues: string[];
+  processedUri?: string;
 }> {
   const headers = await _authHeaders();
   const formData = new FormData();
@@ -57,11 +58,15 @@ async function analyzeImage(imageUri: string, retries = 3): Promise<{
       clearTimeout(timeout);
       if (!res.ok) throw new Error(`Upload failed: ${await res.text()}`);
       const data = await res.json();
+      const processedUri = data.processedImageBase64
+        ? `data:${data.mimeType || 'image/png'};base64,${data.processedImageBase64}`
+        : undefined;
       return {
         item: data.item ?? {},
         visibilityOk: data.visibilityOk ?? true,
         visibilityMessage: data.visibilityMessage ?? '',
         qualityIssues: data.quality?.issues ?? [],
+        processedUri,
       };
     } catch (err: any) {
       lastError = err;
@@ -75,6 +80,7 @@ async function analyzeImage(imageUri: string, retries = 3): Promise<{
 
 interface BatchDraft {
   uri: string;
+  processedUri?: string;
   name: string;
   category: string;
   subCategory: string;
@@ -312,6 +318,7 @@ function BatchReviewScreen({
           setDrafts(prev => prev.map((d, j) => j !== idx ? d : {
             ...d,
             status: 'ready',
+            processedUri: result.processedUri || undefined,
             name: result.item.name || '',
             category: detected || '',
             subCategory: result.item.subCategory && detected && SUB_CATEGORIES[detected]?.includes(result.item.subCategory)
@@ -360,7 +367,7 @@ function BatchReviewScreen({
     let saved = 0;
     for (const d of toSave) {
       try {
-        const uploaded = await uploadClothingImage(d.uri);
+        const uploaded = await uploadClothingImage(d.processedUri || d.uri);
         await addClothingItem({
           name: d.name.trim(),
           category: d.category,
