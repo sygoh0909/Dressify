@@ -2,7 +2,7 @@ export const CATEGORIES = ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear
 export type Category = typeof CATEGORIES[number];
 
 export const SUB_CATEGORIES: Record<string, string[]> = {
-  Tops:        ['T-Shirt', 'Blouse', 'Sweater', 'Tank Top', 'Hoodie', 'Cardigan'],
+  Tops:        ['T-Shirt', 'Blouse', 'Sweater', 'Tank Top', 'Hoodie', 'Cardigan', 'Shirt'],
   Bottoms:     ['Jeans', 'Trousers', 'Skirt', 'Shorts', 'Leggings', 'Joggers'],
   Dresses:     ['Maxi', 'Mini', 'Midi', 'Bodycon', 'A-Line', 'Wrap'],
   Jumpsuits:   ['Overalls', 'Romper', 'Jumpsuit', 'Playsuit'],

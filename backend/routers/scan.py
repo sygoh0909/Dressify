@@ -349,6 +349,46 @@ def _remove_background(image_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
+def _tight_crop(image_bytes: bytes) -> bytes:
+    """Always crop tight around the garment for CLIP classification accuracy."""
+    from PIL import Image
+    import numpy as np
+
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    arr = np.array(img)
+    alpha = arr[:, :, 3]
+    h, w = alpha.shape
+
+    opaque = alpha > 30
+    rows = np.any(opaque, axis=1)
+    cols = np.any(opaque, axis=0)
+
+    if not rows.any() or not cols.any():
+        return image_bytes
+
+    r_min = int(np.argmax(rows))
+    r_max = int(h - 1 - np.argmax(rows[::-1]))
+    c_min = int(np.argmax(cols))
+    c_max = int(w - 1 - np.argmax(cols[::-1]))
+
+    garment_h = r_max - r_min
+    garment_w = c_max - c_min
+
+    pad_v = int(garment_h * 0.05)
+    pad_h = int(garment_w * 0.05)
+
+    crop_top = max(0, r_min - pad_v)
+    crop_bottom = min(h, r_max + pad_v + 1)
+    crop_left = max(0, c_min - pad_h)
+    crop_right = min(w, c_max + pad_h + 1)
+
+    cropped = img.crop((crop_left, crop_top, crop_right, crop_bottom))
+
+    buf = io.BytesIO()
+    cropped.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def _auto_crop(image_bytes: bytes) -> bytes:
     """
     Auto-crop the bg-removed image only when the garment is small/distant in the
@@ -379,13 +419,10 @@ def _auto_crop(image_bytes: bytes) -> bytes:
     garment_h = r_max - r_min
     garment_w = c_max - c_min
 
-    # Only crop if garment bounding box occupies less than 60% of image area.
-    # This means the item is far/small and needs cropping to fill the frame.
     garment_area_ratio = (garment_h * garment_w) / max(h * w, 1)
     if garment_area_ratio >= 0.60:
         return image_bytes
 
-    # Add 10% padding on each side for breathing room
     pad_v = int(garment_h * 0.10)
     pad_h = int(garment_w * 0.10)
 
@@ -606,18 +643,19 @@ _CLIP_LABELS = [
     ("a plain cotton t-shirt with round neck and short sleeves, waist length", "Tops", "T-Shirt"),
     ("a feminine blouse with delicate fabric, ruffles or lace details", "Tops", "Blouse"),
     ("a thick knit sweater or wool pullover for cold weather", "Tops", "Sweater"),
-    ("a short sleeveless tank top or camisole ending at the waist, only covering the upper chest and torso, no legs visible", "Tops", "Tank Top"),
+    ("a sleeveless tank top or camisole, short torso-length garment with thin straps and no sleeves", "Tops", "Tank Top"),
     ("a hoodie sweatshirt with a drawstring hood", "Tops", "Hoodie"),
-    ("a knit cardigan that buttons or opens at the front", "Tops", "Cardigan"),
+    ("a knit cardigan that buttons or opens at the front with long sleeves", "Tops", "Cardigan"),
+    ("a collared button-up shirt or polo shirt with collar", "Tops", "Shirt"),
     # Bottoms — garments covering ONLY the lower body from waist down, no chest coverage
     ("blue denim jeans pants that cover legs from waist to ankles", "Bottoms", "Jeans"),
     ("formal trousers or dress pants covering legs", "Bottoms", "Trousers"),
-    ("a skirt that hangs from the waist covering only the lower body, no shoulder straps", "Bottoms", "Skirt"),
+    ("a skirt that hangs from the waist, a tube or flared fabric covering hips and thighs with no straps", "Bottoms", "Skirt"),
     ("shorts ending above the knee covering only the lower body", "Bottoms", "Shorts"),
     ("tight leggings or yoga pants", "Bottoms", "Leggings"),
     ("joggers or sweatpants", "Bottoms", "Joggers"),
-    # Jumpsuits — one-piece with pants
-    ("long overalls or dungarees with bib front, shoulder straps, and full-length pants covering the legs down to the ankles", "Jumpsuits", "Overalls"),
+    # Jumpsuits — one-piece with pants, full body coverage from shoulder to legs
+    ("overalls or dungarees with bib front and shoulder straps connected to long pants or shorts, full body from shoulders to legs", "Jumpsuits", "Overalls"),
     ("a romper or playsuit one-piece with shorts", "Jumpsuits", "Romper"),
     ("a jumpsuit one-piece with long pants", "Jumpsuits", "Jumpsuit"),
     # Dresses — one-piece garments that extend below the waist with a skirt
@@ -752,6 +790,7 @@ _SUBTYPE_OCCASIONS: dict[str, list[str]] = {
     "Sweater": ["Casual", "Work", "Travel"],
     "Cardigan": ["Casual", "Work"],
     "Blouse": ["Work", "Formal", "Party"],
+    "Shirt": ["Casual", "Work"],
     "Jeans": ["Casual", "Travel"],
     "Joggers": ["Casual", "Sports"],
     "Leggings": ["Sports", "Casual"],
@@ -832,6 +871,7 @@ _SUBTYPE_STYLES: dict[str, list[str]] = {
     "Sweater":   ["casual", "minimalist", "cozy"],
     "Cardigan":  ["casual", "romantic", "bohemian", "cozy", "layered"],
     "Blouse":    ["formal", "romantic", "elegant"],
+    "Shirt":     ["casual", "formal", "preppy"],
     "Jeans":     ["casual", "streetwear", "edgy"],
     "Joggers":   ["casual", "sporty", "streetwear", "cozy"],
     "Leggings":  ["sporty", "casual", "cozy"],
@@ -903,6 +943,67 @@ def _infer_styles(sub_category: str, colors: list[str]) -> list[str]:
 # ─────────────────────────────────────────────────────────────────────────────
 # Full clothing analysis — operates on bg-removed PNG bytes
 # ─────────────────────────────────────────────────────────────────────────────
+
+def _has_leg_shape(image_bytes: bytes) -> bool:
+    """
+    Detect if the bottom portion of the garment splits into two legs or narrows
+    into a pant-leg shape. Overalls/jumpsuits have this; tank tops don't.
+    Checks: bottom 30% of garment has a gap (split) or narrows significantly
+    compared to the middle torso area.
+    """
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        arr = np.array(img)
+        alpha = arr[:, :, 3]
+        opaque = alpha > 30
+        rows_any = np.any(opaque, axis=1)
+        if not rows_any.any():
+            return False
+        r_min = int(np.argmax(rows_any))
+        r_max = int(len(rows_any) - 1 - np.argmax(rows_any[::-1]))
+        garment = opaque[r_min:r_max + 1, :]
+        total_rows = garment.shape[0]
+        if total_rows < 20:
+            return False
+
+        row_widths = garment.sum(axis=1).astype(np.float32)
+
+        mid_start = total_rows // 3
+        mid_end = 2 * total_rows // 3
+        bot_start = int(total_rows * 0.7)
+
+        mid_avg = float(row_widths[mid_start:mid_end].mean())
+        bot_avg = float(row_widths[bot_start:].mean())
+
+        # Legs narrow: bottom is significantly narrower than middle torso
+        if mid_avg > 0 and bot_avg / mid_avg < 0.75:
+            return True
+
+        # Check for a split/gap in the bottom rows (two legs with space between)
+        bot_rows = garment[bot_start:, :]
+        gap_count = 0
+        for row in bot_rows:
+            if not row.any():
+                continue
+            cols_with_pixels = np.where(row)[0]
+            if len(cols_with_pixels) < 2:
+                continue
+            left = cols_with_pixels[0]
+            right = cols_with_pixels[-1]
+            interior = row[left:right + 1]
+            gap_pixels = np.sum(~interior)
+            if gap_pixels > (right - left) * 0.15:
+                gap_count += 1
+        if gap_count > len(bot_rows) * 0.3:
+            return True
+
+        return False
+    except Exception:
+        return False
+
 
 def _get_garment_shape(image_bytes: bytes) -> tuple[float, bool, bool]:
     """
@@ -984,6 +1085,42 @@ def _get_garment_shape(image_bytes: bytes) -> tuple[float, bool, bool]:
         return 1.0, False, True
 
 
+def _clip_compare_tank_vs_overalls(image_bytes: bytes) -> bool:
+    """Focused 2-way CLIP comparison: is this a tank top or overalls? Returns True if overalls."""
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[3])
+        img_rgb = background.resize((224, 224), Image.LANCZOS)
+    except Exception:
+        return False
+
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return False
+
+    prompts = [
+        "a sleeveless tank top or camisole, a short garment ending at the waist with no pockets or buttons on the front",
+        "overalls or dungarees with shoulder straps, a bib front with pockets or buttons, and shorts or pants attached below",
+    ]
+
+    inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
+
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0].numpy()
+
+    exp = np.exp(logits - logits.max())
+    probs = exp / exp.sum()
+    print(f"[DEBUG] 2nd-pass CLIP: tank_top={probs[0]:.3f}, overalls={probs[1]:.3f}")
+    return float(probs[1]) > float(probs[0])
+
+
 def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
     """Combined CLIP call for category + occasion detection (one forward pass)."""
     from PIL import Image
@@ -1027,20 +1164,16 @@ def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
     else:
         _, category, sub_category = _CLIP_LABELS[best_idx]
 
+    print(f"[DEBUG] CLIP raw: category={category}, sub={sub_category}, confidence={confidence:.3f}")
+
     # Shape-based correction: distinguish tops from dresses using silhouette.
-    # Tops are boxy/straight (consistent width), even when long.
-    # Dresses flare out, have a waist pinch, or show significant width variation.
-    # A long straight garment stays as Tops (longline shirt/tunic).
-    if category == "Tops":
+    # Skip for Tank Top — those go through the Tank Top vs Overalls check instead.
+    if category == "Tops" and sub_category != "Tank Top":
         aspect, is_dress_shape, is_straight = _get_garment_shape(image_bytes)
-        # Override to Dress only when the shape is structurally dress-like.
-        # Straight silhouettes stay as tops regardless of length.
         should_override = False
-        if is_dress_shape and not is_straight:
-            # Clear dress shape (flare/pinch/high variation) → override
+        if is_dress_shape and not is_straight and aspect >= 1.3:
             should_override = True
         elif aspect > 1.8 and not is_straight:
-            # Very tall AND not straight → likely a dress
             should_override = True
         if should_override:
             dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
@@ -1057,10 +1190,20 @@ def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
                 best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
                 _, category, sub_category = _CLIP_LABELS[best_top_idx]
 
-    # Reverse correction: if CLIP says Bottoms (especially Skirt) but the garment
-    # has a strap signature (narrow at top, widens into body), it's a tank top.
-    # Skirts start wide at the waistband; tank tops start with thin straps then
-    # expand into the torso area.
+    # Distinguish overalls from tank tops by length.
+    # Second-pass CLIP: distinguish overalls from tank tops.
+    # Short overalls (with shorts) look very similar to tank tops after bg removal.
+    # Always run a focused 2-way CLIP comparison when CLIP picks a strappy top.
+    if category == "Tops" and sub_category in ("Tank Top", "T-Shirt", "Blouse"):
+        is_overalls = _clip_compare_tank_vs_overalls(image_bytes)
+        print(f"[DEBUG] Tank/Overalls 2nd pass: is_overalls={is_overalls}")
+        if is_overalls:
+            jump_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Overalls"]
+            if jump_indices:
+                _, category, sub_category = _CLIP_LABELS[jump_indices[0]]
+
+    # Reverse correction: if CLIP says Bottoms/Skirt but the garment has thin
+    # straps at top expanding into a body, it's a tank top (not a skirt).
     if category == "Bottoms" and sub_category == "Skirt":
         from PIL import Image as _PIL
         import numpy as _np
@@ -1077,27 +1220,19 @@ def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
                 if _total_rows > 10:
                     _row_widths = _garment.sum(axis=1).astype(_np.float32)
                     _img_w = _garment.shape[1]
-                    # Check top 20% of garment vs middle 40%
                     _top_20 = _row_widths[:max(1, _total_rows // 5)]
                     _mid_section = _row_widths[_total_rows // 4: 3 * _total_rows // 4]
                     _top_avg = float(_top_20.mean())
                     _mid_avg = float(_mid_section.mean())
-                    # Strap signature: top is much narrower than middle body
-                    # (straps are thin, body widens significantly)
-                    # A skirt starts at full width from the waistband.
                     _expansion = _mid_avg / max(_top_avg, 1)
-                    # Also check: does the very top have ANY pixels at all?
-                    # (even thin straps have some pixels; a skirt's top = full waistband)
                     _top_is_narrow = _top_avg < _img_w * 0.35
                     _body_is_wide = _mid_avg > _img_w * 0.40
                     if _expansion > 1.8 and _top_is_narrow and _body_is_wide:
-                        # Narrow straps expanding into wide body = tank top
                         top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
                         if top_indices:
                             best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
                             _, category, sub_category = _CLIP_LABELS[best_top_idx]
                     elif _top_avg > 0 and _top_avg < _img_w * 0.20:
-                        # Very thin straps (< 20% image width) — almost certainly a top
                         top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
                         if top_indices:
                             best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
@@ -1105,29 +1240,16 @@ def _classify_and_occasions(image_bytes: bytes) -> tuple[str, str, list[str]]:
         except Exception:
             pass
 
-    # Shape correction: Tank Top vs Overalls confusion.
-    # Both have thin straps widening into body, but tank tops are short (aspect < 1.4)
-    # and overalls are tall (aspect > 1.7) because they include full-length pants.
-    if category == "Jumpsuits" and sub_category == "Overalls":
-        aspect, _, _ = _get_garment_shape(image_bytes)
-        if aspect < 1.4:
-            # Short garment with straps — tank top, not overalls
-            tank_idx = next((i for i, (_, cat, sub) in enumerate(_CLIP_LABELS)
-                            if cat == "Tops" and sub == "Tank Top"), None)
-            if tank_idx is not None:
-                category, sub_category = "Tops", "Tank Top"
-
-    if category == "Tops" and sub_category == "Tank Top":
-        aspect, _, _ = _get_garment_shape(image_bytes)
-        if aspect > 1.7:
-            # Tall garment with straps — overalls, not tank top
-            overalls_idx = next((i for i, (_, cat, sub) in enumerate(_CLIP_LABELS)
-                                if cat == "Jumpsuits" and sub == "Overalls"), None)
-            if overalls_idx is not None:
-                category, sub_category = "Jumpsuits", "Overalls"
+    # Correction: if CLIP says Tops/Cardigan but garment has no sleeves and is
+    # short/wide (like a skirt), override to Skirt.
+    if category == "Tops" and sub_category == "Cardigan":
+        aspect, is_dress_shape, is_straight = _get_garment_shape(image_bytes)
+        if aspect < 1.0:
+            skirt_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Bottoms" and sub == "Skirt"]
+            if skirt_indices:
+                _, category, sub_category = _CLIP_LABELS[skirt_indices[0]]
 
     # Validate subcategory belongs to the detected main category.
-    # If mismatched, pick the best subcategory within the correct category.
     if category and sub_category:
         valid_subs = [sub for _, cat, sub in _CLIP_LABELS if cat == category]
         if sub_category not in valid_subs:
@@ -1237,8 +1359,9 @@ def analyze(req: AnalyzeRequest, user_id: str = Depends(get_user_id)):
     except Exception:
         processed_bytes = image_bytes
 
+    classification_bytes = _tight_crop(processed_bytes)
+    item = _analyze_clothing(classification_bytes)
     processed_bytes = _auto_crop(processed_bytes)
-    item = _analyze_clothing(processed_bytes)
     processed_b64 = base64.b64encode(processed_bytes).decode()
     return {"success": True, "item": item, "processedImageBase64": processed_b64, "mimeType": "image/png"}
 
@@ -1338,9 +1461,10 @@ async def upload_and_analyze(
         processed_bytes = image_bytes
 
     visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
+    classification_bytes = _tight_crop(processed_bytes)
+    item = _analyze_clothing(classification_bytes)
     processed_bytes = _auto_crop(processed_bytes)
     processed_b64 = base64.b64encode(processed_bytes).decode()
-    item = _analyze_clothing(processed_bytes)
 
     return {
         "success": True,
@@ -1440,12 +1564,14 @@ async def add_and_analyze(
         # 3. Check garment visibility / cropping
         visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
 
-        # 4. Auto-crop to focus on the garment
-        processed_bytes = _auto_crop(processed_bytes)
-
-        colors = _extract_colors(processed_bytes, n=3)
-        category, sub_category, occasions = _classify_and_occasions(processed_bytes)
+        # 4. Always tight-crop for CLIP classification (matches original behavior)
+        classification_bytes = _tight_crop(processed_bytes)
+        colors = _extract_colors(classification_bytes, n=3)
+        category, sub_category, occasions = _classify_and_occasions(classification_bytes)
         styles = _infer_styles(sub_category, colors)
+
+        # 5. Smart crop for display/storage (skip if garment already fills frame)
+        processed_bytes = _auto_crop(processed_bytes)
         primary_color = colors[0] if colors else "Unknown"
 
         item = {
