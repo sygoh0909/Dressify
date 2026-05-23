@@ -492,7 +492,7 @@ _HSV_COLOR_RULES: list[tuple[str, float, float, float, float, float, float]] = [
     # name,      hue_center, hue_range, min_s, max_s, min_v, max_v
     ("Red",      0,    25,   0.45, 1.0, 0.30, 1.0),
     ("Red",      355,  25,   0.45, 1.0, 0.30, 1.0),
-    ("Pink",     340,  40,   0.15, 0.65, 0.35, 1.0),
+    ("Pink",     340,  40,   0.07, 0.65, 0.35, 1.0),
     ("Orange",   25,   20,   0.50, 1.0, 0.55, 1.0),
     ("Brown",    25,   35,   0.15, 1.0, 0.10, 0.58),
     ("Yellow",   50,   20,   0.40, 1.0, 0.60, 1.0),
@@ -520,7 +520,18 @@ def _nearest_color_name(r: int, g: int, b: int) -> str:
     h_deg = h * 360.0
 
     # 1) Achromatic: low saturation — widened from 0.10 to catch blue-cast greys
+    # Exception: light pastels (pink, lavender) can have s < 0.22 but a clear hue.
     if s < 0.22:
+        # Light pastel pink: pink/red hue, r dominates over both g and b.
+        # Use r-g and r-b margins instead of saturation to catch heavily averaged pink.
+        # Scale the minimum margin with brightness so dark greys don't false-positive.
+        # At v=0.63 (actual pink cluster): min=8. At v=0.55 (dark grey): min=11.
+        _pink_min = max(8, int((1.0 - v) * 25))
+        if v > 0.40 and (h_deg >= 310 or h_deg <= 15) and (r - g) >= _pink_min and (r - b) >= _pink_min:
+            return "Pink"
+        # Light pastel lavender: blue-purple hue, some saturation, high brightness
+        if s >= 0.07 and v > 0.65 and 230 <= h_deg <= 300 and b >= r:
+            return "Lavender"
         if v < 0.20:
             return "Black"
         if v > 0.93:
@@ -1167,10 +1178,12 @@ def _clip_compare_hoodie_vs_jacket(original_bytes: bytes) -> str:
     except Exception:
         return "Jacket"
 
+    # Distinguish by neckline structure — the one feature CLIP reliably sees:
+    # Pullover hoodie: small round neckline opening, no front split, hood behind neck
+    # Jacket: front opening splits the garment top-to-bottom, shirt collar or lapels
     prompts = [
-        "a hoodie sweatshirt with a hood visible at the neckline and drawstrings hanging down",
-        "a casual long sleeve sweatshirt or hoodie made of soft cotton jersey, laid flat on a surface",
-        "a structured jacket or coat with a front zipper or buttons, stiff waterproof or leather material, visible pockets and collar",
+        "a pullover top with a small round neckline opening, a hood folded at the back, and drawstring cords at the center front, no front zipper or buttons",
+        "a jacket or shirt that opens fully down the front with buttons or a zipper, with a flat collar or lapels spread at the shoulders",
     ]
 
     import torch
@@ -1181,9 +1194,9 @@ def _clip_compare_hoodie_vs_jacket(original_bytes: bytes) -> str:
 
     exp = np.exp(logits - logits.max())
     probs = exp / exp.sum()
-    hoodie_score = float(probs[0]) + float(probs[1])
-    jacket_score = float(probs[2])
-    print(f"[DEBUG] hoodie_vs_jacket: hoodie={probs[0]:.3f}, sweatshirt={probs[1]:.3f}, jacket={probs[2]:.3f}")
+    hoodie_score = float(probs[0])
+    jacket_score = float(probs[1])
+    print(f"[DEBUG] hoodie_vs_jacket: pullover_hood={probs[0]:.3f}, open_front={probs[1]:.3f}")
     return "Hoodie" if hoodie_score > jacket_score else "Jacket"
 
 
