@@ -613,14 +613,14 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
     total_pixels = len(pixels)
     order = np.argsort(-counts)
 
-    # Only report colors with significant coverage (>=20% of garment pixels).
+    # Only report colors with significant coverage (>=35% of garment pixels).
     # The dominant color is always included; secondary colors need real presence.
     seen: set[str] = set()
     names: list[str] = []
     for j in order:
         coverage = counts[j] / total_pixels
-        # Always include the dominant cluster; others need >=20% coverage
-        if len(names) > 0 and coverage < 0.20:
+        # Always include the dominant cluster; others need >=35% coverage
+        if len(names) > 0 and coverage < 0.35:
             continue
         r, g, b = centres[j].astype(int)
         name = _nearest_color_name(int(r), int(g), int(b))
