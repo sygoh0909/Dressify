@@ -1330,6 +1330,65 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
             if skirt_indices:
                 _, category, sub_category = _CLIP_LABELS[skirt_indices[0]]
 
+    # Correction: if CLIP says Overalls, check the silhouette first.
+    # A strapless tube dress has a uniformly wide top edge (no straps) → top_ratio ≈ 1.0.
+    # Overalls have narrow straps at the very top of the tight-cropped silhouette → top_ratio < 0.5.
+    if category == "Jumpsuits" and sub_category == "Overalls":
+        _override_to_dress = False
+        try:
+            import numpy as _np2
+            from PIL import Image as _PIL2
+            _sil = _PIL2.open(io.BytesIO(image_bytes)).convert("RGBA")
+            _alpha2 = _np2.array(_sil)[:, :, 3]
+            _op2 = _alpha2 > 30
+            _rany2 = _np2.any(_op2, axis=1)
+            if _rany2.any():
+                _r0 = int(_np2.argmax(_rany2))
+                _r1 = int(len(_rany2) - 1 - _np2.argmax(_rany2[::-1]))
+                _gop = _op2[_r0:_r1 + 1, :]
+                _tr = _gop.shape[0]
+                if _tr >= 20:
+                    _rw = _gop.sum(axis=1).astype(_np2.float32)
+                    _top10 = _rw[:max(1, _tr // 10)]
+                    _mid = _rw[_tr // 3: 2 * _tr // 3]
+                    _top_avg = float(_top10.mean())
+                    _mid_avg = float(_mid.mean())
+                    _top_ratio = _top_avg / max(_mid_avg, 1)
+                    print(f"[DEBUG] Overalls silhouette: top_ratio={_top_ratio:.3f} (top={_top_avg:.1f}, mid={_mid_avg:.1f})")
+                    # Wide top = strapless (tube dress); narrow top = has straps = overalls
+                    if _top_ratio > 0.50:
+                        _override_to_dress = True
+        except Exception:
+            pass
+
+        # CLIP 2-way as fallback when shape is ambiguous
+        if not _override_to_dress and original_bytes is not None:
+            try:
+                _src = _PIL2.open(io.BytesIO(original_bytes)).convert("RGB").resize((224, 224), _PIL2.LANCZOS)
+                _model, _proc = _get_clip()
+                _prompts = [
+                    "overalls or dungarees with two thick shoulder straps and a bib chest panel covering the upper torso, with pockets on the bib",
+                    "a strapless tube dress or bandeau dress with no shoulder straps, the top edge is a straight band across the chest with no bib or chest panel",
+                ]
+                import torch
+                _inp = _proc(text=_prompts, images=_src, return_tensors="pt", padding=True)
+                with torch.no_grad():
+                    _logits = _model(**_inp).logits_per_image[0].numpy()
+                _exp = _np2.exp(_logits - _logits.max())
+                _p = _exp / _exp.sum()
+                print(f"[DEBUG] Overalls vs dress CLIP: overalls={_p[0]:.3f}, dress={_p[1]:.3f}")
+                if float(_p[1]) > float(_p[0]):
+                    _override_to_dress = True
+            except Exception:
+                pass
+
+        if _override_to_dress:
+            dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
+            if dress_indices:
+                best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
+                _, category, sub_category = _CLIP_LABELS[best_dress_idx]
+                print(f"[DEBUG] Overalls→Dress override: {sub_category}")
+
     # Correction: if CLIP says Jacket, run a focused comparison on the original
     # image to check if it's actually a hoodie (bg removal can obscure hoods).
     if category == "Outerwear" and sub_category == "Jacket" and original_bytes is not None:
