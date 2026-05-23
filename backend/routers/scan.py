@@ -1308,16 +1308,55 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                     _expansion = _mid_avg / max(_top_avg, 1)
                     _top_is_narrow = _top_avg < _img_w * 0.35
                     _body_is_wide = _mid_avg > _img_w * 0.40
+                    _is_spaghetti = (_top_avg / max(_img_w, 1)) < 0.08
                     if _expansion > 1.8 and _top_is_narrow and _body_is_wide:
-                        top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
-                        if top_indices:
-                            best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
-                            _, category, sub_category = _CLIP_LABELS[best_top_idx]
+                        if _is_spaghetti:
+                            tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
+                            if tank_indices:
+                                _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
+                        else:
+                            top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
+                            if top_indices:
+                                best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
+                                _, category, sub_category = _CLIP_LABELS[best_top_idx]
                     elif _top_avg > 0 and _top_avg < _img_w * 0.20:
-                        top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
-                        if top_indices:
-                            best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
-                            _, category, sub_category = _CLIP_LABELS[best_top_idx]
+                        if _is_spaghetti:
+                            tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
+                            if tank_indices:
+                                _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
+                        else:
+                            top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
+                            if top_indices:
+                                best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
+                                _, category, sub_category = _CLIP_LABELS[best_top_idx]
+        except Exception:
+            pass
+
+    # Correction: if CLIP says Skirt, run a focused 2-way CLIP comparison on the
+    # original image to check if it's actually shorts. Shorts have a front fly
+    # (zipper + buttons + belt loops); skirts have a continuous hem with no front fly.
+    if category == "Bottoms" and sub_category == "Skirt" and original_bytes is not None:
+        try:
+            import torch
+            import numpy as _np_sk
+            from PIL import Image as _PIL_sk
+            _sk_src = _PIL_sk.open(io.BytesIO(original_bytes)).convert("RGB").resize((224, 224), _PIL_sk.LANCZOS)
+            _sk_model, _sk_proc = _get_clip()
+            _sk_prompts = [
+                "shorts or denim cut-offs with two separate leg openings, belt loops around the waistband, and a front fly with a zipper and buttons",
+                "a skirt with a single continuous hem at the bottom, no front fly, no zipper on the front, no belt loops",
+            ]
+            _sk_inp = _sk_proc(text=_sk_prompts, images=_sk_src, return_tensors="pt", padding=True)
+            with torch.no_grad():
+                _sk_logits = _sk_model(**_sk_inp).logits_per_image[0].numpy()
+            _sk_exp = _np_sk.exp(_sk_logits - _sk_logits.max())
+            _sk_p = _sk_exp / _sk_exp.sum()
+            print(f"[DEBUG] Skirt vs Shorts CLIP: shorts={_sk_p[0]:.3f}, skirt={_sk_p[1]:.3f}")
+            if float(_sk_p[0]) > float(_sk_p[1]):
+                shorts_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Bottoms" and sub == "Shorts"]
+                if shorts_indices:
+                    _, category, sub_category = _CLIP_LABELS[shorts_indices[0]]
+                    print(f"[DEBUG] Skirt→Shorts override")
         except Exception:
             pass
 
