@@ -579,11 +579,16 @@ def _nearest_color_name(r: int, g: int, b: int) -> str:
             return "Black"
         if v > 0.93:
             return "White"
-        if v > 0.78:
+        if v > 0.85:
             warmth = r - b
-            if warmth > 12:
-                return "Cream" if v > 0.88 else "Beige"
-            return "Gray"
+            if warmth > 10:
+                return "Cream"
+            return "White"
+        if v > 0.70:
+            warmth = r - b
+            if warmth > 15:
+                return "Beige"
+            return "White"
         # Warm-toned dark pixels: detect brown (plaid/tweed fabrics)
         warmth = r - b
         if warmth > 6 and h_deg < 45 and s > 0.10:
@@ -658,11 +663,12 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
 
     # Filter background remnants — only remove pixels that are VERY close to
     # pure white/black (avoids removing actual dark/light garments)
-    is_near_white = (pixels > 240).all(axis=1)
+    is_near_white = (pixels > 248).all(axis=1)
     is_near_black = (pixels < 15).all(axis=1)
     not_bg = ~(is_near_white | is_near_black)
     fg_pixels = pixels[not_bg]
-    if len(fg_pixels) > 100:
+    # Only filter if it doesn't remove most of the garment (white garments)
+    if len(fg_pixels) > len(pixels) * 0.3:
         pixels = fg_pixels
 
     # K-means with 6 clusters for finer colour separation
@@ -704,6 +710,9 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
             continue
         r, g, b = centres[j].astype(int)
         name = _nearest_color_name(int(r), int(g), int(b))
+        import colorsys as _cs_dbg
+        _h_dbg, _s_dbg, _v_dbg = _cs_dbg.rgb_to_hsv(r/255, g/255, b/255)
+        print(f"[DEBUG] Color cluster: RGB=({r},{g},{b}), HSV=({_h_dbg*360:.0f},{_s_dbg:.2f},{_v_dbg:.2f}), name={name}, coverage={coverage:.2f}")
         if name not in seen:
             seen.add(name)
             names.append(name)
@@ -1400,6 +1409,64 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                 if shorts_indices:
                     _, category, sub_category = _CLIP_LABELS[shorts_indices[0]]
                     print(f"[DEBUG] Skirt→Shorts override")
+        except Exception:
+            pass
+
+    # Correction: if CLIP says Skirt but garment has a tall bodice/chest section,
+    # it's a one-piece (dress or romper). A real skirt has no significant upper body.
+    if category == "Bottoms" and sub_category == "Skirt":
+        try:
+            import numpy as _np_dr
+            from PIL import Image as _PIL_dr
+            _img_dr = _PIL_dr.open(io.BytesIO(image_bytes)).convert("RGBA")
+            _alpha_dr = _np_dr.array(_img_dr)[:, :, 3]
+            _op_dr = _alpha_dr > 30
+            _rows_dr = _np_dr.any(_op_dr, axis=1)
+            if _rows_dr.any():
+                _r0_dr = int(_np_dr.argmax(_rows_dr))
+                _r1_dr = int(len(_rows_dr) - 1 - _np_dr.argmax(_rows_dr[::-1]))
+                _gar_dr = _op_dr[_r0_dr:_r1_dr + 1, :]
+                _tr_dr = _gar_dr.shape[0]
+                if _tr_dr >= 20:
+                    _rw_dr = _gar_dr.sum(axis=1).astype(_np_dr.float32)
+                    # Find the widest point (likely the skirt/hem area)
+                    _max_w = float(_rw_dr.max())
+                    # Check how much of the garment is above the widest section
+                    _max_row = int(_np_dr.argmax(_rw_dr))
+                    _upper_portion = _max_row / _tr_dr
+                    # A dress/romper has at least 25% of height above the widest point
+                    # A skirt's widest point is near the bottom, with only a thin waistband above
+                    # Also check: top section is narrower than bottom (bodice vs hem)
+                    _top_third = _rw_dr[:_tr_dr // 3]
+                    _bot_third = _rw_dr[2 * _tr_dr // 3:]
+                    _top_avg_dr = float(_top_third.mean())
+                    _bot_avg_dr = float(_bot_third.mean())
+                    # Detect one-piece: bodice with flared bottom, OR tall garment,
+                    # OR waist pinch (narrowing in the middle)
+                    _mid_third = _rw_dr[_tr_dr // 3: 2 * _tr_dr // 3]
+                    _mid_avg_dr = float(_mid_third.mean())
+                    _has_waist_pinch = _mid_avg_dr < max(_top_avg_dr, _bot_avg_dr) * 0.80
+                    _has_bodice = _upper_portion > 0.20 and _top_avg_dr < _bot_avg_dr * 0.90
+                    aspect_dr, is_dress_shape_dr, _ = _get_garment_shape(image_bytes)
+                    # Tall garments (aspect > 1.3) are unlikely to be just a skirt
+                    _is_tall = aspect_dr > 1.3
+                    _should_check = _has_bodice or _has_waist_pinch or _is_tall
+                    print(f"[DEBUG] Skirt bodice check: upper_portion={_upper_portion:.2f}, top_avg={_top_avg_dr:.1f}, mid_avg={_mid_avg_dr:.1f}, bot_avg={_bot_avg_dr:.1f}, has_bodice={_has_bodice}, waist_pinch={_has_waist_pinch}, aspect={aspect_dr:.2f}, should_check={_should_check}")
+                    if _should_check:
+                        # Use silhouette to decide: romper has leg split, dress doesn't
+                        _has_legs = _has_leg_shape(image_bytes)
+                        print(f"[DEBUG] Skirt→one-piece: has_legs={_has_legs}")
+                        if _has_legs:
+                            romper_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Romper"]
+                            if romper_indices:
+                                _, category, sub_category = _CLIP_LABELS[romper_indices[0]]
+                                print(f"[DEBUG] Skirt→Romper override")
+                        else:
+                            dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
+                            if dress_indices:
+                                best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
+                                _, category, sub_category = _CLIP_LABELS[best_dress_idx]
+                                print(f"[DEBUG] Skirt→Dress override: {sub_category}")
         except Exception:
             pass
 
