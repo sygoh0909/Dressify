@@ -586,9 +586,20 @@ def _nearest_color_name(r: int, g: int, b: int) -> str:
             return "White"
         if v > 0.70:
             warmth = r - b
+            if warmth < -10 and s >= 0.08:
+                return "Blue"
             if warmth > 15:
                 return "Beige"
             return "White"
+        if v > 0.60:
+            warmth = r - b
+            if warmth < -10 and s >= 0.08:
+                return "Blue"
+            if warmth > 15:
+                return "Beige"
+            # Only call White if there's actual warmth; otherwise it's a light grey
+            if warmth >= 5:
+                return "White"
         # Warm-toned dark pixels: detect brown (plaid/tweed fabrics)
         warmth = r - b
         if warmth > 6 and h_deg < 45 and s > 0.10:
@@ -701,6 +712,15 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
 
     # Only report colors with significant coverage (>=35% of garment pixels).
     # The dominant color is always included; secondary colors need real presence.
+    # Pre-compute signals for white/beige disambiguation.
+    # White garments: high fraction of truly bright pixels AND low saturation variance.
+    # Beige garments: few bright pixels AND higher saturation variance (uneven warm tone).
+    import colorsys as _cs_global
+    _sample = pixels[::max(1, len(pixels)//400)]
+    _hsv_sample = np.array([_cs_global.rgb_to_hsv(p[0]/255, p[1]/255, p[2]/255) for p in _sample])
+    _bright_frac = float(np.mean(_hsv_sample[:, 2] > 0.75))
+    _sat_std     = float(np.std(_hsv_sample[:, 1]))
+
     seen: set[str] = set()
     names: list[str] = []
     for j in order:
@@ -710,6 +730,15 @@ def _extract_colors(image_bytes: bytes, n: int = 3) -> list[str]:
             continue
         r, g, b = centres[j].astype(int)
         name = _nearest_color_name(int(r), int(g), int(b))
+        # Upgrade White -> Beige for warm-toned clusters where truly bright pixels
+        # are rare across the whole garment (< 10% of pixels above v=0.75).
+        if name == "White":
+            _c_warmth = int(r) - int(b)
+            _c_s = _cs_global.rgb_to_hsv(int(r)/255, int(g)/255, int(b)/255)[1]
+            # Beige: warm, dim, AND high saturation variance (uniform beige fabric).
+            # White: either bright enough (bright_frac >= 0.05) OR low sat variance (printed fabric).
+            if _c_warmth >= 8 and _c_s >= 0.05 and _bright_frac < 0.05 and _sat_std >= 0.04:
+                name = "Beige"
         import colorsys as _cs_dbg
         _h_dbg, _s_dbg, _v_dbg = _cs_dbg.rgb_to_hsv(r/255, g/255, b/255)
         print(f"[DEBUG] Color cluster: RGB=({r},{g},{b}), HSV=({_h_dbg*360:.0f},{_s_dbg:.2f},{_v_dbg:.2f}), name={name}, coverage={coverage:.2f}")
