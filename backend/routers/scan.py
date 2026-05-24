@@ -341,6 +341,7 @@ def _remove_background(image_bytes: bytes) -> bytes:
     global _rembg_session
     from rembg import remove, new_session
     from PIL import Image
+    import numpy as np
 
     if _rembg_session is None:
         _rembg_session = new_session("isnet-general-use")
@@ -357,15 +358,57 @@ def _remove_background(image_bytes: bytes) -> bytes:
         img_in.save(buf_in, format="PNG")
         image_bytes = buf_in.getvalue()
 
-    result = remove(
+    # Get mask only (no alpha matting) — rembg only_mask returns a grayscale mask
+    mask_bytes = remove(
         image_bytes,
         session=_rembg_session,
-        alpha_matting=True,
-        alpha_matting_foreground_threshold=270,
-        alpha_matting_background_threshold=20,
-        alpha_matting_erode_size=10,
+        alpha_matting=False,
+        only_mask=True,
     )
-    img = Image.open(io.BytesIO(result)).convert("RGBA")
+    mask_img = Image.open(io.BytesIO(mask_bytes)).convert("L")
+
+    # Ensure mask matches input dimensions
+    if mask_img.size != img_in.size:
+        mask_img = mask_img.resize(img_in.size, Image.LANCZOS)
+
+    mask_arr = np.array(mask_img)
+
+    # Check garment brightness to decide if alpha matting is safe
+    foreground_mask = mask_arr > 128
+    use_matting = True
+    if np.any(foreground_mask):
+        img_rgb = np.array(img_in.convert("RGB"))
+        garment_brightness = float(np.mean(img_rgb[foreground_mask]))
+        # Also check how much of the garment is very dark (< 50 brightness)
+        dark_ratio = float(np.mean(np.mean(img_rgb[foreground_mask], axis=1) < 50))
+        print(f"[DEBUG] BG removal: garment_brightness={garment_brightness:.1f}, dark_ratio={dark_ratio:.2f}, use_matting={garment_brightness >= 110 and dark_ratio <= 0.35}")
+        if garment_brightness < 110 or dark_ratio > 0.35:
+            use_matting = False
+
+    if use_matting:
+        matted_result = remove(
+            image_bytes,
+            session=_rembg_session,
+            alpha_matting=True,
+            alpha_matting_foreground_threshold=270,
+            alpha_matting_background_threshold=20,
+            alpha_matting_erode_size=10,
+        )
+        img = Image.open(io.BytesIO(matted_result)).convert("RGBA")
+    else:
+        # For dark garments: binarize the mask to avoid semi-transparent artifacts
+        from scipy.ndimage import binary_fill_holes, binary_dilation
+        binary_mask = mask_arr > 50
+        # Fill holes inside the garment (e.g. lighter patches the model is unsure about)
+        binary_mask = binary_fill_holes(binary_mask)
+        # Small dilation to recover edge pixels
+        binary_mask = binary_dilation(binary_mask, iterations=1)
+        final_mask = np.where(binary_mask, 255, 0).astype(np.uint8)
+        img_rgba = img_in.convert("RGBA")
+        img_arr = np.array(img_rgba)
+        img_arr[:, :, 3] = final_mask
+        img = Image.fromarray(img_arr, "RGBA")
+
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
