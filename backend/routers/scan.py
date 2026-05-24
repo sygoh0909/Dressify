@@ -1174,8 +1174,8 @@ def _get_garment_shape(image_bytes: bytes) -> tuple[float, bool, bool]:
         return 1.0, False, True
 
 
-def _clip_compare_tank_vs_overalls(image_bytes: bytes) -> bool:
-    """Focused 2-way CLIP comparison: is this a tank top or overalls? Returns True if overalls."""
+def _clip_compare_tank_vs_overalls_vs_dress(image_bytes: bytes) -> str:
+    """Focused 3-way CLIP comparison: tank top, overalls, or dress? Returns the winner."""
     from PIL import Image
     import numpy as np
 
@@ -1185,16 +1185,17 @@ def _clip_compare_tank_vs_overalls(image_bytes: bytes) -> bool:
         background.paste(img, mask=img.split()[3])
         img_rgb = background.resize((224, 224), Image.LANCZOS)
     except Exception:
-        return False
+        return "tank_top"
 
     try:
         model, processor = _get_clip()
     except Exception:
-        return False
+        return "tank_top"
 
     prompts = [
         "a sleeveless tank top or camisole, a short cropped garment ending at the waist with thin straps and no pockets or buttons on the front, no bib",
         "overalls or dungarees with thick shoulder straps, a bib front panel with pockets or metal snaps, and shorts or pants attached below the waist",
+        "a sleeveless dress with thin straps, a long flowing garment extending well past the hips to the knees or ankles with a flared skirt portion",
     ]
 
     inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
@@ -1206,12 +1207,14 @@ def _clip_compare_tank_vs_overalls(image_bytes: bytes) -> bool:
 
     exp = np.exp(logits - logits.max())
     probs = exp / exp.sum()
-    print(f"[DEBUG] 2nd-pass CLIP: tank_top={probs[0]:.3f}, overalls={probs[1]:.3f}")
+    print(f"[DEBUG] 3-way CLIP: tank_top={probs[0]:.3f}, overalls={probs[1]:.3f}, dress={probs[2]:.3f}")
 
     has_legs = _has_leg_shape(image_bytes)
-    if has_legs and float(probs[1]) > 0.35:
-        return True
-    return float(probs[1]) > float(probs[0])
+    if has_legs and float(probs[1]) > 0.30:
+        return "overalls"
+
+    best = int(np.argmax(probs))
+    return ["tank_top", "overalls", "dress"][best]
 
 
 def _clip_compare_hoodie_vs_jacket(original_bytes: bytes) -> str:
@@ -1324,19 +1327,25 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                 _, category, sub_category = _CLIP_LABELS[best_top_idx]
 
     # Distinguish overalls from tank tops by length.
-    # Second-pass CLIP: distinguish overalls from tank tops.
-    # Short overalls (with shorts) look very similar to tank tops after bg removal.
-    # Always run a focused 2-way CLIP comparison when CLIP picks a strappy top.
+    # Second-pass CLIP: distinguish tank tops from overalls and dresses.
+    # Short overalls and strappy dresses look similar to tank tops after bg removal.
+    # Always run a focused 3-way CLIP comparison when CLIP picks a strappy top.
     if category == "Tops" and sub_category in ("Tank Top", "T-Shirt", "Blouse"):
-        is_overalls = _clip_compare_tank_vs_overalls(image_bytes)
-        print(f"[DEBUG] Tank/Overalls 2nd pass: is_overalls={is_overalls}")
-        if is_overalls:
+        strap_result = _clip_compare_tank_vs_overalls_vs_dress(image_bytes)
+        print(f"[DEBUG] Tank/Overalls/Dress 3-way pass: result={strap_result}")
+        if strap_result == "overalls":
             jump_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Overalls"]
             if jump_indices:
                 _, category, sub_category = _CLIP_LABELS[jump_indices[0]]
+        elif strap_result == "dress":
+            dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
+            if dress_indices:
+                best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
+                _, category, sub_category = _CLIP_LABELS[best_dress_idx]
 
     # Reverse correction: if CLIP says Bottoms/Skirt but the garment has thin
-    # straps at top expanding into a body, it's a tank top (not a skirt).
+    # straps at top expanding into a body, it's a strappy one-piece (tank top or dress).
+    # Use the 3-way CLIP to decide.
     if category == "Bottoms" and sub_category == "Skirt":
         from PIL import Image as _PIL
         import numpy as _np
@@ -1360,27 +1369,30 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                     _expansion = _mid_avg / max(_top_avg, 1)
                     _top_is_narrow = _top_avg < _img_w * 0.35
                     _body_is_wide = _mid_avg > _img_w * 0.40
-                    _is_spaghetti = (_top_avg / max(_img_w, 1)) < 0.08
-                    if _expansion > 1.8 and _top_is_narrow and _body_is_wide:
-                        if _is_spaghetti:
-                            tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
-                            if tank_indices:
-                                _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
+                    _has_straps = (_expansion > 1.8 and _top_is_narrow and _body_is_wide) or (_top_avg > 0 and _top_avg < _img_w * 0.20)
+                    if _has_straps:
+                        _strap_result = _clip_compare_tank_vs_overalls_vs_dress(image_bytes)
+                        print(f"[DEBUG] Skirt->strap 3-way: result={_strap_result}")
+                        if _strap_result == "dress":
+                            dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
+                            if dress_indices:
+                                best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
+                                _, category, sub_category = _CLIP_LABELS[best_dress_idx]
+                        elif _strap_result == "overalls":
+                            jump_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Overalls"]
+                            if jump_indices:
+                                _, category, sub_category = _CLIP_LABELS[jump_indices[0]]
                         else:
-                            top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
-                            if top_indices:
-                                best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
-                                _, category, sub_category = _CLIP_LABELS[best_top_idx]
-                    elif _top_avg > 0 and _top_avg < _img_w * 0.20:
-                        if _is_spaghetti:
-                            tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
-                            if tank_indices:
-                                _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
-                        else:
-                            top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
-                            if top_indices:
-                                best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
-                                _, category, sub_category = _CLIP_LABELS[best_top_idx]
+                            _is_spaghetti = (_top_avg / max(_img_w, 1)) < 0.08
+                            if _is_spaghetti:
+                                tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
+                                if tank_indices:
+                                    _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
+                            else:
+                                top_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Tops"]
+                                if top_indices:
+                                    best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
+                                    _, category, sub_category = _CLIP_LABELS[best_top_idx]
         except Exception:
             pass
 
@@ -1408,7 +1420,7 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                 shorts_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Bottoms" and sub == "Shorts"]
                 if shorts_indices:
                     _, category, sub_category = _CLIP_LABELS[shorts_indices[0]]
-                    print(f"[DEBUG] Skirt→Shorts override")
+                    print(f"[DEBUG] Skirt->Shorts override")
         except Exception:
             pass
 
@@ -1455,18 +1467,18 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                     if _should_check:
                         # Use silhouette to decide: romper has leg split, dress doesn't
                         _has_legs = _has_leg_shape(image_bytes)
-                        print(f"[DEBUG] Skirt→one-piece: has_legs={_has_legs}")
+                        print(f"[DEBUG] Skirt->one-piece: has_legs={_has_legs}")
                         if _has_legs:
                             romper_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Romper"]
                             if romper_indices:
                                 _, category, sub_category = _CLIP_LABELS[romper_indices[0]]
-                                print(f"[DEBUG] Skirt→Romper override")
+                                print(f"[DEBUG] Skirt->Romper override")
                         else:
                             dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
                             if dress_indices:
                                 best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
                                 _, category, sub_category = _CLIP_LABELS[best_dress_idx]
-                                print(f"[DEBUG] Skirt→Dress override: {sub_category}")
+                                print(f"[DEBUG] Skirt->Dress override: {sub_category}")
         except Exception:
             pass
 
@@ -1536,7 +1548,7 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
             if dress_indices:
                 best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
                 _, category, sub_category = _CLIP_LABELS[best_dress_idx]
-                print(f"[DEBUG] Overalls→Dress override: {sub_category}")
+                print(f"[DEBUG] Overalls->Dress override: {sub_category}")
 
     # Correction: if CLIP says Jacket, run a focused comparison on the original
     # image to check if it's actually a hoodie (bg removal can obscure hoods).
