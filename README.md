@@ -32,12 +32,12 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes |
 | **AI item detection** | CLIP (openai/clip-vit-base-patch32) zero-shot classification detects category, sub-category, and occasion; K-means colour extraction identifies dominant colours |
 | **Image quality checks** | Automatic blur, brightness, exposure, and resolution scoring — low-quality photos are rejected with actionable feedback |
-| **Background removal** | Local rembg (ISNet-general-use) with alpha matting removes backgrounds while preserving fine details like sleeves, lace, and thin straps |
+| **Background removal** | Local rembg (ISNet-general-use) with adaptive processing — uses alpha matting for lighter garments and binary mask with hole-filling for dark/patterned garments where alpha matting fails (prevents colour corruption on dark items) |
 | **Person detection** | CLIP-based content classification detects people (including mirror selfies and body shots without visible face) and prompts retake with clothing only |
 | **Non-clothing object rejection** | CLIP detects food, electronics, furniture, animals, and random objects — only accepts clothing photos |
 | **Multi-item detection** | After bg removal, vertical alpha gap analysis detects when multiple garments are in one photo and prompts to photograph one at a time |
 | **Garment visibility check** | Checks coverage (min 8%), edge cropping (top/bottom/sides), and garment size — warns if item is cut off or too distant |
-| **CLIP classification** | Zero-shot image-text matching classifies garments into 5 main categories (Tops, Bottoms, Dresses, Jumpsuits, Outerwear) with 25 sub-categories; shape-based post-correction uses garment silhouette aspect ratio to fix dress/top confusion; returns empty for low confidence so users can pick manually |
+| **CLIP classification** | Zero-shot image-text matching classifies garments into 5 main categories (Tops, Bottoms, Dresses, Jumpsuits, Outerwear) with 25 sub-categories; multi-layer post-correction uses garment silhouette (aspect ratio, waist pinch, leg detection, bodice detection) to distinguish dresses from skirts, rompers from skirts, tops from dresses, tank tops from overalls, and shorts from skirts; returns empty for low confidence so users can pick manually |
 | **Colour extraction** | K-means++ clustering (k=6) on opaque garment pixels with HSV-aware colour matching; only reports colours with significant coverage (20%+) — minor accents are ignored; maps to 16 named colours using hue/saturation/value rules to avoid confusing similar-looking colours (e.g. red vs black, pink vs brown) |
 | **Pattern detection** | Detects Solid, Striped, Floral, Graphic, or Patterned via channel/row/col variance |
 | **Occasion detection** | CLIP-based occasion inference detects suitable occasions (Casual, Work, Formal, Party, Sports, Travel, Festive) from the garment's visual style, boosted by subcategory rules |
@@ -181,7 +181,7 @@ Handles both adding and editing a single item, and the batch review flow.
    - Multi-item detection (vertical alpha gap analysis)
    - Garment visibility check (coverage, cropping, size)
    - CLIP zero-shot category classification (Tops, Bottoms, Dresses, Jumpsuits, Outerwear + sub-categories)
-   - Shape-based post-correction (garment aspect ratio overrides Tops→Dresses for tall garments)
+   - Multi-layer shape-based post-correction (silhouette analysis distinguishes dresses/rompers/skirts/tops/overalls)
    - CLIP occasion detection (Casual, Work, Formal, Party, Sports, Travel, Festive)
    - HSV-aware colour extraction (K-means++ clustering, only dominant colours reported)
 2. Simultaneously calls `/scan/remove-bg-from-url` to get a transparent PNG for storage
@@ -399,7 +399,7 @@ All wardrobe-domain constants live in `src/constants/wardrobe.ts`.
 **Categories** (5): `Tops`, `Bottoms`, `Dresses`, `Jumpsuits`, `Outerwear`
 
 **Sub-categories per category:**
-- Tops: T-Shirt, Blouse, Sweater, Tank Top, Hoodie, Cardigan
+- Tops: T-Shirt, Blouse, Sweater, Tank Top, Hoodie, Cardigan, Shirt
 - Bottoms: Jeans, Trousers, Skirt, Shorts, Leggings, Joggers
 - Dresses: Maxi, Mini, Midi, Bodycon, A-Line, Wrap
 - Jumpsuits: Overalls, Romper, Jumpsuit, Playsuit
@@ -441,7 +441,7 @@ pip install -r requirements.txt
 Key Python dependencies:
 - `fastapi` + `uvicorn` — HTTP server
 - `transformers` + `torch` — CLIP ViT-B/32 for zero-shot classification, person detection, and occasion inference
-- `rembg` + `pymatting` + `scipy` — ISNet-general-use model with alpha matting for background removal
+- `rembg` + `pymatting` + `scipy` — ISNet-general-use model with adaptive background removal (alpha matting for light garments, binary mask with hole-filling for dark/patterned garments)
 - `Pillow` + `numpy` — image processing, colour extraction
 - `onnxruntime` — ONNX inference for rembg
 - `supabase` — database access
