@@ -1374,8 +1374,8 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
 
     # Reverse correction: if CLIP says Bottoms/Skirt but the garment has thin
     # straps at top expanding into a body, it's a strappy one-piece (tank top or dress).
-    # Use the 3-way CLIP to decide.
-    if category == "Bottoms" and sub_category == "Skirt":
+    # Use the 3-way CLIP to decide. Skip when initial confidence is very high.
+    if category == "Bottoms" and sub_category == "Skirt" and confidence < 0.85:
         from PIL import Image as _PIL
         import numpy as _np
         try:
@@ -1455,7 +1455,8 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
 
     # Correction: if CLIP says Skirt but garment has a tall bodice/chest section,
     # it's a one-piece (dress or romper). A real skirt has no significant upper body.
-    if category == "Bottoms" and sub_category == "Skirt":
+    # Skip when initial confidence is very high.
+    if category == "Bottoms" and sub_category == "Skirt" and confidence < 0.85:
         try:
             import numpy as _np_dr
             from PIL import Image as _PIL_dr
