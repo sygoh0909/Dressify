@@ -335,16 +335,123 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
 # Background removal  (rembg — local ONNX model, no API)
 # ─────────────────────────────────────────────────────────────────────────────
 
+_BG_REMOVAL_REJECT_MSG = (
+    "The clothing item blends too much with the background and cannot be "
+    "separated properly. Please retake the photo against a darker or more "
+    "contrasting background (e.g. a dark surface for light-coloured items)."
+)
+
 _rembg_session = None
+_rembg_session_isnet = None
+
+
+def _looks_like_sleeves_removed(mask_arr, strict: bool = False) -> bool:
+    """
+    Detect if bg removal likely ate the sleeves off a long-sleeved garment.
+
+    Two signals:
+    1. High uncertainty ratio: large grey zones (30-200) relative to confident
+       foreground (>200) — indicates the model is unsure about garment edges.
+    2. The confident core (>200) is significantly narrower than the uncertain
+       zone (>30) — the grey areas are likely sleeves fading out.
+
+    strict=True uses tighter thresholds (used after isnet retry — if still bad, reject).
+    """
+    import numpy as np
+
+    high_conf = mask_arr > 200
+    any_signal = mask_arr > 30
+
+    high_count = float(high_conf.sum())
+    uncertain_count = float(((mask_arr > 30) & (mask_arr <= 200)).sum())
+
+    if high_count < 100:
+        return False
+
+    uncertainty_ratio = uncertain_count / high_count
+
+    # Bbox of confident core vs bbox of full signal
+    rows_hi = np.any(high_conf, axis=1)
+    cols_hi = np.any(high_conf, axis=0)
+    rows_any = np.any(any_signal, axis=1)
+    cols_any = np.any(any_signal, axis=0)
+
+    if not rows_hi.any() or not rows_any.any():
+        return False
+
+    c_min_hi = int(np.argmax(cols_hi))
+    c_max_hi = int(len(cols_hi) - 1 - np.argmax(cols_hi[::-1]))
+    w_hi = c_max_hi - c_min_hi + 1
+
+    c_min_any = int(np.argmax(cols_any))
+    c_max_any = int(len(cols_any) - 1 - np.argmax(cols_any[::-1]))
+    w_any = c_max_any - c_min_any + 1
+
+    width_expansion = w_any / max(w_hi, 1)
+
+    r_min_hi = int(np.argmax(rows_hi))
+    r_max_hi = int(len(rows_hi) - 1 - np.argmax(rows_hi[::-1]))
+    h_hi = r_max_hi - r_min_hi + 1
+    aspect_hi = h_hi / max(w_hi, 1)
+
+    print(f"[DEBUG] Sleeve check{' (strict)' if strict else ''}: uncertainty_ratio={uncertainty_ratio:.2f}, "
+          f"width_expansion={width_expansion:.2f}, aspect_core={aspect_hi:.2f}")
+
+    if strict:
+        # After isnet retry: even mild uncertainty with any expansion means
+        # the garment still can't be properly segmented
+        if uncertainty_ratio > 0.12 and width_expansion > 1.10:
+            return True
+        if aspect_hi > 1.10 and uncertainty_ratio > 0.06:
+            return True
+    else:
+        # First pass (u2net): trigger isnet retry
+        if uncertainty_ratio > 0.25 and width_expansion > 1.2:
+            return True
+        if aspect_hi > 1.15 and uncertainty_ratio > 0.08 and width_expansion > 1.2:
+            return True
+
+    return False
+
+
+def _apply_mask_to_image(img_in, mask_arr, image_bytes, session, use_matting: bool):
+    """Apply mask to image with optional alpha matting."""
+    from rembg import remove
+    from PIL import Image
+    import numpy as np
+
+    if use_matting:
+        matted_result = remove(
+            image_bytes,
+            session=session,
+            alpha_matting=True,
+            alpha_matting_foreground_threshold=240,
+            alpha_matting_background_threshold=10,
+            alpha_matting_erode_size=5,
+        )
+        img = Image.open(io.BytesIO(matted_result)).convert("RGBA")
+    else:
+        from scipy.ndimage import binary_fill_holes, binary_dilation
+        binary_mask = mask_arr > 50
+        binary_mask = binary_fill_holes(binary_mask)
+        binary_mask = binary_dilation(binary_mask, iterations=1)
+        final_mask = np.where(binary_mask, 255, 0).astype(np.uint8)
+        img_rgba = img_in.convert("RGBA")
+        img_arr = np.array(img_rgba)
+        img_arr[:, :, 3] = final_mask
+        img = Image.fromarray(img_arr, "RGBA")
+
+    return img
+
 
 def _remove_background(image_bytes: bytes) -> bytes:
-    global _rembg_session
+    global _rembg_session, _rembg_session_isnet
     from rembg import remove, new_session
     from PIL import Image
     import numpy as np
 
     if _rembg_session is None:
-        _rembg_session = new_session("isnet-general-use")
+        _rembg_session = new_session("u2net")
 
     # Downscale large images before bg removal for speed (1024px max side)
     img_in = Image.open(io.BytesIO(image_bytes))
@@ -373,41 +480,58 @@ def _remove_background(image_bytes: bytes) -> bytes:
 
     mask_arr = np.array(mask_img)
 
+    # Check if u2net likely removed sleeves — retry with isnet-general-use
+    if _looks_like_sleeves_removed(mask_arr):
+        print("[DEBUG] BG removal: u2net result looks like sleeves were removed, retrying with isnet-general-use")
+        if _rembg_session_isnet is None:
+            _rembg_session_isnet = new_session("isnet-general-use")
+
+        mask_bytes_isnet = remove(
+            image_bytes,
+            session=_rembg_session_isnet,
+            alpha_matting=False,
+            only_mask=True,
+        )
+        mask_img_isnet = Image.open(io.BytesIO(mask_bytes_isnet)).convert("L")
+        if mask_img_isnet.size != img_in.size:
+            mask_img_isnet = mask_img_isnet.resize(img_in.size, Image.LANCZOS)
+        mask_arr_isnet = np.array(mask_img_isnet)
+
+        # Use isnet result if it captured more of the garment (wider mask)
+        isnet_coverage = float((mask_arr_isnet > 128).sum())
+        u2net_coverage = float((mask_arr > 128).sum())
+        print(f"[DEBUG] Coverage comparison: u2net={u2net_coverage:.0f}px, isnet={isnet_coverage:.0f}px")
+
+        if isnet_coverage > u2net_coverage * 1.15:
+            mask_arr = mask_arr_isnet
+            session_to_use = _rembg_session_isnet
+            print("[DEBUG] Using isnet-general-use result (more coverage)")
+        else:
+            session_to_use = _rembg_session
+            print("[DEBUG] Keeping u2net result (isnet not significantly better)")
+
+        # After choosing the best mask, check if it STILL looks bad.
+        # Use stricter thresholds for the second check — if we already know
+        # u2net struggled, even mild uncertainty in isnet means the image
+        # has too little contrast for reliable segmentation.
+        if _looks_like_sleeves_removed(mask_arr, strict=True):
+            print("[DEBUG] BG removal: isnet result still looks bad — rejecting image")
+            return None
+    else:
+        session_to_use = _rembg_session
+
     # Check garment brightness to decide if alpha matting is safe
     foreground_mask = mask_arr > 128
     use_matting = True
     if np.any(foreground_mask):
         img_rgb = np.array(img_in.convert("RGB"))
         garment_brightness = float(np.mean(img_rgb[foreground_mask]))
-        # Also check how much of the garment is very dark (< 50 brightness)
         dark_ratio = float(np.mean(np.mean(img_rgb[foreground_mask], axis=1) < 50))
         print(f"[DEBUG] BG removal: garment_brightness={garment_brightness:.1f}, dark_ratio={dark_ratio:.2f}, use_matting={garment_brightness >= 110 and dark_ratio <= 0.35}")
         if garment_brightness < 110 or dark_ratio > 0.35:
             use_matting = False
 
-    if use_matting:
-        matted_result = remove(
-            image_bytes,
-            session=_rembg_session,
-            alpha_matting=True,
-            alpha_matting_foreground_threshold=270,
-            alpha_matting_background_threshold=20,
-            alpha_matting_erode_size=10,
-        )
-        img = Image.open(io.BytesIO(matted_result)).convert("RGBA")
-    else:
-        # For dark garments: binarize the mask to avoid semi-transparent artifacts
-        from scipy.ndimage import binary_fill_holes, binary_dilation
-        binary_mask = mask_arr > 50
-        # Fill holes inside the garment (e.g. lighter patches the model is unsure about)
-        binary_mask = binary_fill_holes(binary_mask)
-        # Small dilation to recover edge pixels
-        binary_mask = binary_dilation(binary_mask, iterations=1)
-        final_mask = np.where(binary_mask, 255, 0).astype(np.uint8)
-        img_rgba = img_in.convert("RGBA")
-        img_arr = np.array(img_rgba)
-        img_arr[:, :, 3] = final_mask
-        img = Image.fromarray(img_arr, "RGBA")
+    img = _apply_mask_to_image(img_in, mask_arr, image_bytes, session_to_use, use_matting)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -787,7 +911,7 @@ _CLIP_LABELS = [
     ("a jacket or bomber jacket", "Outerwear", "Jacket"),
     ("a long coat or overcoat", "Outerwear", "Coat"),
     ("a blazer or suit jacket", "Outerwear", "Blazer"),
-    ("a knit sweater vest or gilet without sleeves, a V-neck sleeveless pullover", "Outerwear", "Vest"),
+    ("a vest or gilet without sleeves, a sleeveless button-front waistcoat or V-neck pullover vest with buttons or a deep neckline", "Outerwear", "Vest"),
     ("a parka or puffer jacket", "Outerwear", "Parka"),
 ]
 
@@ -1203,8 +1327,8 @@ def _get_garment_shape(image_bytes: bytes) -> tuple[float, bool, bool]:
         return 1.0, False, True
 
 
-def _clip_compare_tank_vs_overalls_vs_dress(image_bytes: bytes) -> str:
-    """Focused 3-way CLIP comparison: tank top, overalls, or dress? Returns the winner."""
+def _clip_compare_tank_vs_overalls_vs_dress(image_bytes: bytes) -> tuple[str, float]:
+    """Focused 3-way CLIP comparison: tank top, overalls, or dress? Returns (winner, confidence)."""
     from PIL import Image
     import numpy as np
 
@@ -1214,12 +1338,12 @@ def _clip_compare_tank_vs_overalls_vs_dress(image_bytes: bytes) -> str:
         background.paste(img, mask=img.split()[3])
         img_rgb = background.resize((224, 224), Image.LANCZOS)
     except Exception:
-        return "tank_top"
+        return "tank_top", 0.5
 
     try:
         model, processor = _get_clip()
     except Exception:
-        return "tank_top"
+        return "tank_top", 0.5
 
     prompts = [
         "a sleeveless tank top or camisole, a short cropped garment ending at the waist with thin straps and no pockets or buttons on the front, no bib",
@@ -1240,10 +1364,86 @@ def _clip_compare_tank_vs_overalls_vs_dress(image_bytes: bytes) -> str:
 
     has_legs = _has_leg_shape(image_bytes)
     if has_legs and float(probs[1]) > 0.30:
-        return "overalls"
+        return "overalls", float(probs[1])
 
     best = int(np.argmax(probs))
-    return ["tank_top", "overalls", "dress"][best]
+    return ["tank_top", "overalls", "dress"][best], float(probs[best])
+
+
+def _clip_compare_dress_vs_romper(image_bytes: bytes) -> str:
+    """Focused 2-way CLIP: is this a dress or a romper/playsuit?"""
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[3])
+        img_rgb = background.resize((224, 224), Image.LANCZOS)
+    except Exception:
+        return "dress"
+
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return "dress"
+
+    prompts = [
+        "a dress, a one-piece garment with a continuous skirt that flows unbroken from waist to hem, no separate leg openings",
+        "a romper or playsuit, a one-piece garment with an elasticated waist and separate short legs or wide flared shorts at the bottom",
+    ]
+
+    inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
+
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0].numpy()
+
+    exp = np.exp(logits - logits.max())
+    probs = exp / exp.sum()
+    print(f"[DEBUG] dress_vs_romper CLIP: dress={probs[0]:.3f}, romper={probs[1]:.3f}")
+
+    return "romper" if float(probs[1]) > float(probs[0]) else "dress"
+
+
+def _clip_compare_tank_vs_vest_vs_blouse(image_bytes: bytes) -> str:
+    """Focused 3-way CLIP: tank top, vest, or blouse/shirt?"""
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[3])
+        img_rgb = background.resize((224, 224), Image.LANCZOS)
+    except Exception:
+        return "tank_top"
+
+    try:
+        model, processor = _get_clip()
+    except Exception:
+        return "tank_top"
+
+    prompts = [
+        "a sleeveless tank top or camisole with thin spaghetti straps, a stretchy knit fabric pulled over the head",
+        "a sleeveless V-neck knit vest or waistcoat with no sleeves and no collar, a pullover vest with argyle or diamond pattern",
+        "a cropped blouse or shirt with short sleeves and a collar, a structured woven top with buttons",
+    ]
+
+    inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
+
+    import torch
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits_per_image[0].numpy()
+
+    exp = np.exp(logits - logits.max())
+    probs = exp / exp.sum()
+    print(f"[DEBUG] tank_vs_vest_vs_blouse CLIP: tank_top={probs[0]:.3f}, vest={probs[1]:.3f}, blouse={probs[2]:.3f}")
+
+    best = int(np.argmax(probs))
+    return ["tank_top", "vest", "blouse"][best]
 
 
 def _clip_compare_hoodie_vs_jacket(original_bytes: bytes) -> str:
@@ -1355,22 +1555,58 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                 best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
                 _, category, sub_category = _CLIP_LABELS[best_top_idx]
 
+    # Reverse correction: if CLIP says Dress but garment has leg splits, it's a jumpsuit
+    if category == "Dresses" and _has_leg_shape(image_bytes):
+        jump_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits"]
+        if jump_indices:
+            best_jump_idx = max(jump_indices, key=lambda i: float(cat_probs[i]))
+            _, category, sub_category = _CLIP_LABELS[best_jump_idx]
+            print(f"[DEBUG] Dress->Jumpsuit override (leg shape detected): {sub_category}")
+
+    # Reverse correction: if CLIP says Dress with low confidence and the garment
+    # is short with a waist pinch, run a dress vs romper CLIP check
+    if category == "Dresses" and confidence < 0.45:
+        _d_aspect, _d_is_dress, _ = _get_garment_shape(image_bytes)
+        if _d_aspect < 1.6:
+            _romper_result = _clip_compare_dress_vs_romper(image_bytes)
+            if _romper_result == "romper":
+                romper_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Romper"]
+                if romper_indices:
+                    _, category, sub_category = _CLIP_LABELS[romper_indices[0]]
+                    print(f"[DEBUG] Dress->Romper override")
+
     # Distinguish overalls from tank tops by length.
     # Second-pass CLIP: distinguish tank tops from overalls and dresses.
     # Short overalls and strappy dresses look similar to tank tops after bg removal.
     # Always run a focused 3-way CLIP comparison when CLIP picks a strappy top.
     if category == "Tops" and sub_category in ("Tank Top", "T-Shirt", "Blouse"):
-        strap_result = _clip_compare_tank_vs_overalls_vs_dress(image_bytes)
-        print(f"[DEBUG] Tank/Overalls/Dress 3-way pass: result={strap_result}")
+        strap_result, strap_conf = _clip_compare_tank_vs_overalls_vs_dress(image_bytes)
+        _shape_aspect, _is_dress_shape, _ = _get_garment_shape(image_bytes)
+        print(f"[DEBUG] Tank/Overalls/Dress 3-way pass: result={strap_result}, conf={strap_conf:.3f}, aspect={_shape_aspect:.2f}")
         if strap_result == "overalls":
             jump_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Overalls"]
             if jump_indices:
                 _, category, sub_category = _CLIP_LABELS[jump_indices[0]]
         elif strap_result == "dress":
-            dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
-            if dress_indices:
-                best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
-                _, category, sub_category = _CLIP_LABELS[best_dress_idx]
+            if _shape_aspect >= 1.4 or (_is_dress_shape and strap_conf > 0.4):
+                dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
+                if dress_indices:
+                    best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
+                    _, category, sub_category = _CLIP_LABELS[best_dress_idx]
+            elif _shape_aspect < 1.2 and strap_conf < 0.4 and not _is_dress_shape:
+                tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
+                if tank_indices:
+                    _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
+        elif strap_result == "tank_top":
+            vest_blouse_result = _clip_compare_tank_vs_vest_vs_blouse(image_bytes)
+            if vest_blouse_result == "vest":
+                vest_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if sub == "Vest"]
+                if vest_indices:
+                    _, category, sub_category = _CLIP_LABELS[vest_indices[0]]
+            elif vest_blouse_result == "blouse":
+                blouse_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if sub == "Blouse"]
+                if blouse_indices:
+                    _, category, sub_category = _CLIP_LABELS[blouse_indices[0]]
 
     # Reverse correction: if CLIP says Bottoms/Skirt but the garment has thin
     # straps at top expanding into a body, it's a strappy one-piece (tank top or dress).
@@ -1400,13 +1636,18 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                     _body_is_wide = _mid_avg > _img_w * 0.40
                     _has_straps = (_expansion > 1.8 and _top_is_narrow and _body_is_wide) or (_top_avg > 0 and _top_avg < _img_w * 0.20)
                     if _has_straps:
-                        _strap_result = _clip_compare_tank_vs_overalls_vs_dress(image_bytes)
-                        print(f"[DEBUG] Skirt->strap 3-way: result={_strap_result}")
-                        if _strap_result == "dress":
+                        _strap_result, _strap_conf = _clip_compare_tank_vs_overalls_vs_dress(image_bytes)
+                        _aspect_ratio, _is_dress_shape_2, _ = _get_garment_shape(image_bytes)
+                        print(f"[DEBUG] Skirt->strap 3-way: result={_strap_result}, conf={_strap_conf:.3f}, aspect={_aspect_ratio:.2f}")
+                        if _strap_result == "dress" and (_aspect_ratio >= 1.4 or (_is_dress_shape_2 and _strap_conf > 0.6)):
                             dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
                             if dress_indices:
                                 best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
                                 _, category, sub_category = _CLIP_LABELS[best_dress_idx]
+                        elif _strap_result == "dress" and _aspect_ratio < 1.2 and _strap_conf < 0.6:
+                            tank_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Tank Top"]
+                            if tank_indices:
+                                _, category, sub_category = _CLIP_LABELS[tank_indices[0]]
                         elif _strap_result == "overalls":
                             jump_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits" and sub == "Overalls"]
                             if jump_indices:
@@ -1520,6 +1761,12 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
             skirt_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Bottoms" and sub == "Skirt"]
             if skirt_indices:
                 _, category, sub_category = _CLIP_LABELS[skirt_indices[0]]
+        else:
+            _cardigan_check = _clip_compare_tank_vs_vest_vs_blouse(image_bytes)
+            if _cardigan_check == "vest":
+                vest_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if sub == "Vest"]
+                if vest_indices:
+                    _, category, sub_category = _CLIP_LABELS[vest_indices[0]]
 
     # Correction: if CLIP says Overalls, check the silhouette first.
     # A strapless tube dress has a uniformly wide top edge (no straps) → top_ratio ≈ 1.0.
@@ -1552,14 +1799,16 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
         except Exception:
             pass
 
-        # CLIP 2-way as fallback when shape is ambiguous
-        if not _override_to_dress and original_bytes is not None:
+        # CLIP 3-way: overalls vs dress vs jacket (use original image)
+        _override_target = None
+        if original_bytes is not None:
             try:
                 _src = _PIL2.open(io.BytesIO(original_bytes)).convert("RGB").resize((224, 224), _PIL2.LANCZOS)
                 _model, _proc = _get_clip()
                 _prompts = [
                     "overalls or dungarees with two thick shoulder straps and a bib chest panel covering the upper torso, with pockets on the bib",
                     "a strapless tube dress or bandeau dress with no shoulder straps, the top edge is a straight band across the chest with no bib or chest panel",
+                    "a jacket or denim jacket with a collar, long sleeves, and buttons or a zipper down the front",
                 ]
                 import torch
                 _inp = _proc(text=_prompts, images=_src, return_tensors="pt", padding=True)
@@ -1567,22 +1816,30 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                     _logits = _model(**_inp).logits_per_image[0].numpy()
                 _exp = _np2.exp(_logits - _logits.max())
                 _p = _exp / _exp.sum()
-                print(f"[DEBUG] Overalls vs dress CLIP: overalls={_p[0]:.3f}, dress={_p[1]:.3f}")
-                if float(_p[1]) > float(_p[0]):
-                    _override_to_dress = True
+                print(f"[DEBUG] Overalls vs dress vs jacket CLIP: overalls={_p[0]:.3f}, dress={_p[1]:.3f}, jacket={_p[2]:.3f}")
+                _best_ov = int(_np2.argmax(_p))
+                if _best_ov == 1:
+                    _override_target = "dress"
+                elif _best_ov == 2:
+                    _override_target = "jacket"
             except Exception:
                 pass
 
-        if _override_to_dress:
+        if _override_to_dress or _override_target == "dress":
             dress_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Dresses"]
             if dress_indices:
                 best_dress_idx = max(dress_indices, key=lambda i: float(cat_probs[i]))
                 _, category, sub_category = _CLIP_LABELS[best_dress_idx]
                 print(f"[DEBUG] Overalls->Dress override: {sub_category}")
+        elif _override_target == "jacket":
+            jacket_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if sub == "Jacket"]
+            if jacket_indices:
+                _, category, sub_category = _CLIP_LABELS[jacket_indices[0]]
+                print(f"[DEBUG] Overalls->Jacket override")
 
     # Correction: if CLIP says Jacket, run a focused comparison on the original
     # image to check if it's actually a hoodie (bg removal can obscure hoods).
-    if category == "Outerwear" and sub_category == "Jacket" and original_bytes is not None:
+    if category == "Outerwear" and sub_category in ("Jacket", "Parka") and original_bytes is not None:
         result = _clip_compare_hoodie_vs_jacket(original_bytes)
         if result == "Hoodie":
             hoodie_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if cat == "Tops" and sub == "Hoodie"]
@@ -1699,6 +1956,10 @@ def analyze(req: AnalyzeRequest, user_id: str = Depends(get_user_id)):
     except Exception:
         processed_bytes = image_bytes
 
+    if processed_bytes is None:
+        return {"success": False, "item": {}, "visibilityOk": False,
+                "visibilityMessage": _BG_REMOVAL_REJECT_MSG}
+
     classification_bytes = _tight_crop(processed_bytes)
     item = _analyze_clothing(classification_bytes, original_bytes=image_bytes)
     processed_bytes = _auto_crop(processed_bytes)
@@ -1746,6 +2007,16 @@ async def remove_bg(
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Background removal failed: {exc}")
+
+    if processed is None:
+        return {
+            "success": True,
+            "imageBase64": None,
+            "mimeType": "image/png",
+            "quality": quality,
+            "visibilityOk": False,
+            "visibilityMessage": _BG_REMOVAL_REJECT_MSG,
+        }
 
     visibility_ok, visibility_msg = _check_garment_visibility(processed)
     processed = _auto_crop(processed)
@@ -1800,6 +2071,17 @@ async def upload_and_analyze(
         traceback.print_exc()
         processed_bytes = image_bytes
 
+    if processed_bytes is None:
+        return {
+            "success": True,
+            "quality": quality,
+            "processedImageBase64": None,
+            "mimeType": "image/png",
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": _BG_REMOVAL_REJECT_MSG,
+        }
+
     visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
     classification_bytes = _tight_crop(processed_bytes)
     item = _analyze_clothing(classification_bytes, original_bytes=image_bytes)
@@ -1842,6 +2124,9 @@ async def remove_bg_from_url(
         processed = _remove_background(image_bytes)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Background removal failed: {exc}")
+
+    if processed is None:
+        raise HTTPException(status_code=422, detail=_BG_REMOVAL_REJECT_MSG)
 
     processed = _auto_crop(processed)
     result_b64 = base64.b64encode(processed).decode()
@@ -1889,6 +2174,15 @@ async def add_and_analyze(
             processed_bytes = _remove_background(image_bytes)
         except Exception:
             processed_bytes = image_bytes
+
+        if processed_bytes is None:
+            return {
+                "success": True,
+                "quality": quality,
+                "item": {},
+                "visibilityOk": False,
+                "visibilityMessage": _BG_REMOVAL_REJECT_MSG,
+            }
 
         # 2. Check for multiple items in the bg-removed image
         multi_detected, multi_msg = _check_for_multiple_items(processed_bytes)

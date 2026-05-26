@@ -21,7 +21,7 @@ A React Native mobile app for managing your wardrobe, building outfits, and plan
 
 ## Overview
 
-Dressify lets users digitise their wardrobe by photographing clothing items, then uses on-device AI (CLIP zero-shot classification + ISNet background removal) to automatically detect the category, sub-category, occasion, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
+Dressify lets users digitise their wardrobe by photographing clothing items, then uses on-device AI (CLIP zero-shot classification + dual-model background removal with u2net and ISNet-general-use) to automatically detect the category, sub-category, occasion, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
 
 ---
 
@@ -32,7 +32,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes |
 | **AI item detection** | CLIP (openai/clip-vit-base-patch32) zero-shot classification detects category, sub-category, and occasion; K-means colour extraction identifies dominant colours |
 | **Image quality checks** | Automatic blur, brightness, exposure, and resolution scoring — low-quality photos are rejected with actionable feedback |
-| **Background removal** | Local rembg (ISNet-general-use) with adaptive processing — uses alpha matting for lighter garments and binary mask with hole-filling for dark/patterned garments where alpha matting fails (prevents colour corruption on dark items) |
+| **Background removal** | Local rembg with dual-model strategy — u2net runs first (fast), then if sleeves/edges are lost (detected via mask uncertainty + width analysis), retries with ISNet-general-use for better segmentation; if both models fail, the image is rejected with a retake prompt; uses alpha matting for lighter garments and binary mask with hole-filling for dark/patterned garments where alpha matting fails (prevents colour corruption on dark items) |
 | **Person detection** | CLIP-based content classification detects people (including mirror selfies and body shots without visible face) and prompts retake with clothing only |
 | **Non-clothing object rejection** | CLIP detects food, electronics, furniture, animals, and random objects — only accepts clothing photos |
 | **Multi-item detection** | After bg removal, vertical alpha gap analysis detects when multiple garments are in one photo and prompts to photograph one at a time |
@@ -74,7 +74,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Database** | Supabase (Postgres) — wardrobe items, saved outfits, favourites, calendar events, user preferences |
 | **Storage** | Supabase Storage bucket `wardrobe-images` for clothing photos |
 | **Local persistence** | `@react-native-async-storage/async-storage` for session flags + wardrobe cache |
-| **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (ISNet-general-use + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
+| **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (u2net + ISNet-general-use fallback + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
 | **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network); serialized ML inference with threading lock for batch stability |
 | **Image display** | `expo-image` with memory + disk caching for fast wardrobe loading |
 | **Image picking** | `expo-image-picker` — camera and gallery, single and multi-select |
@@ -177,7 +177,7 @@ Handles both adding and editing a single item, and the batch review flow.
 1. Calls the backend `/scan/add-and-analyze` which runs the full detection pipeline:
    - Image quality check (blur, brightness, resolution, colour variance)
    - CLIP content classification (rejects people, mirror selfies, non-clothing objects)
-   - Background removal (rembg ISNet + alpha matting)
+   - Background removal (rembg u2net + ISNet-general-use fallback + alpha matting; rejects if garment blends with background)
    - Multi-item detection (vertical alpha gap analysis)
    - Garment visibility check (coverage, cropping, size)
    - CLIP zero-shot category classification (Tops, Bottoms, Dresses, Jumpsuits, Outerwear + sub-categories)
@@ -441,7 +441,7 @@ pip install -r requirements.txt
 Key Python dependencies:
 - `fastapi` + `uvicorn` — HTTP server
 - `transformers` + `torch` — CLIP ViT-B/32 for zero-shot classification, person detection, and occasion inference
-- `rembg` + `pymatting` + `scipy` — ISNet-general-use model with adaptive background removal (alpha matting for light garments, binary mask with hole-filling for dark/patterned garments)
+- `rembg` + `pymatting` + `scipy` — dual-model background removal (u2net default + ISNet-general-use fallback for low-contrast garments); alpha matting for light garments, binary mask with hole-filling for dark/patterned garments; rejects images where both models fail
 - `Pillow` + `numpy` — image processing, colour extraction
 - `onnxruntime` — ONNX inference for rembg
 - `supabase` — database access
