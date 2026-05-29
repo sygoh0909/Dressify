@@ -45,15 +45,15 @@ create table if not exists calendar_events (
   "outfitType" text not null,
   "itemIds"    text[],
   notes        text,
-  "createdAt"  timestamptz default now(),
-  unique ("userId", date)
+  "createdAt"  timestamptz default now()
 );
 create index if not exists calendar_events_user_idx on calendar_events ("userId");
+create index if not exists calendar_events_user_date_idx on calendar_events ("userId", date);
 
 -- Migration: add itemIds column if upgrading from old schema
 alter table calendar_events add column if not exists "itemIds" text[];
+-- Migration: drop old unique constraint to allow multiple outfits per day (max 2 enforced in app)
 alter table calendar_events drop constraint if exists calendar_events_userid_date_key;
-alter table calendar_events add constraint calendar_events_userid_date_key unique ("userId", date);
 
 -- Migration: remove seasons, add styles column
 alter table wardrobe_items drop column if exists seasons;

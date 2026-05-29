@@ -377,10 +377,13 @@ function buildOutfits(
     candidates.push({ pieces, score: scoreOutfit(pieces) });
   };
 
-  // Generate dress-based outfits
+  // Generate dress-based outfits (no vests — only jackets/blazers/coats/trench)
+  const dressOuterwear = outerwear.filter(o => o.subCategory !== 'Vest');
   for (const d of shuffle(dresses)) {
     const pieces: ClothingItem[] = [d];
-    if (outerwear.length && Math.random() > 0.6) pieces.push(outerwear[0]);
+    if (dressOuterwear.length && Math.random() > 0.6) {
+      pieces.push(dressOuterwear[Math.floor(Math.random() * dressOuterwear.length)]);
+    }
     tryAdd(pieces);
   }
 
@@ -411,6 +414,27 @@ function buildOutfits(
     for (const c of candidates) {
       const hasPrefColor = c.pieces.some(p => p.colors?.some(col => prefSet.has(col)));
       if (hasPrefColor) c.score += 20;
+    }
+  }
+
+  // When no filters are selected, boost outfits that match user preferences more heavily
+  const noFiltersActive = !occasions.length && !colors.length && !selStyles.length;
+  if (noFiltersActive && (userPrefs.styles.length || userPrefs.colors.length)) {
+    for (const c of candidates) {
+      // Extra style boost when no filters — reward items matching user's preferred styles
+      if (userPrefs.styles.length) {
+        const styleMatches = c.pieces.filter(p => styleAffinityScore(p, userPrefs.styles) > 0).length;
+        if (styleMatches >= 2) c.score += 25;
+        else if (styleMatches === 1) c.score += 10;
+      }
+      // Extra colour palette boost when no filters
+      if (userPrefs.colors.length) {
+        const prefColors = userPrefs.colors.flatMap(p => PALETTE_COLORS[p] ?? []);
+        const prefSet = new Set(prefColors);
+        const colorMatches = c.pieces.filter(p => p.colors?.some(col => prefSet.has(col))).length;
+        if (colorMatches >= 2) c.score += 20;
+        else if (colorMatches === 1) c.score += 8;
+      }
     }
   }
 
@@ -805,11 +829,16 @@ export function OutfitRecommendationsSwipe({
   const handleDateConfirmed = (dateKey: string) => {
     if (!datePickerOutfit) return;
     const sorted = [...datePickerOutfit.itemIds].sort().join(',');
-    const alreadyOnDate = savedCalEvents.current.some(
-      e => e.date === dateKey && [...e.itemIds].sort().join(',') === sorted,
+    const eventsOnDate = savedCalEvents.current.filter(e => e.date === dateKey);
+    const alreadyOnDate = eventsOnDate.some(
+      e => [...e.itemIds].sort().join(',') === sorted,
     );
     if (alreadyOnDate) {
       Alert.alert('Already scheduled', 'This outfit is already on your calendar for that date.');
+      return;
+    }
+    if (eventsOnDate.length >= 2) {
+      Alert.alert('Day is full', 'You can only plan up to 2 outfits per day.');
       return;
     }
     savedCalEvents.current = [...savedCalEvents.current, { date: dateKey, itemIds: datePickerOutfit.itemIds }];

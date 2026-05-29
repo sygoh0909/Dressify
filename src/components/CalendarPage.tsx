@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert,
   Modal, Pressable, SafeAreaView, Image, ActivityIndicator, Platform, StatusBar,
@@ -27,6 +27,10 @@ const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padSta
 const today = new Date();
 const todayKey = dateKey(today);
 
+function planKey(p: OutfitPlan): string {
+  return `${p.date}|${[...(p.itemIds ?? [])].sort().join(',')}`;
+}
+
 export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [], persistedPlans = [], onPlansChange }: CalendarPageProps) {
   const [current, setCurrent] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [plans, setPlansLocal] = useState<OutfitPlan[]>(persistedPlans);
@@ -36,11 +40,14 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
   const [savedOutfits, setSavedOutfits] = useState<SavedOutfit[]>([]);
   const [favOutfits, setFavOutfits] = useState<SavedOutfit[]>([]);
   const [loading, setLoading] = useState(true);
+  const scheduledRef = useRef(false);
 
-  const setPlans = (next: OutfitPlan[]) => {
-    setPlansLocal(next);
-    onPlansChange?.(next);
-  };
+  const setPlans: typeof setPlansLocal = (next) => setPlansLocal(next);
+
+  // Sync plans to parent whenever they change
+  useEffect(() => {
+    onPlansChange?.(plans);
+  }, [plans]);
 
   // Load saved outfits, favourites, and calendar events from backend on mount
   useEffect(() => {
@@ -56,45 +63,59 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
             outfitType: e.outfitType as 'saved' | 'favorite',
             itemIds: e.itemIds ?? [],
           }));
-          setPlans(loaded);
+          // Merge with any optimistic plan that was already added
+          setPlansLocal(current => {
+            const loadedKeys = new Set(loaded.map(planKey));
+            const optimistic = current.filter(p => !p.id && !loadedKeys.has(planKey(p)));
+            return [...loaded, ...optimistic];
+          });
         }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
-  // Auto-assign outfit if routed in from another screen (e.g. from recommendations)
+  // Auto-assign outfit if routed in from another screen (e.g. from recommendations or mix & match)
   useEffect(() => {
-    if (!outfitToSchedule) return;
+    if (!outfitToSchedule || scheduledRef.current) return;
+    scheduledRef.current = true;
+
     const name = outfitToSchedule.name ?? outfitToSchedule.outfitName ?? 'My Outfit';
     const itemIds: string[] = outfitToSchedule.itemIds ?? [];
     const targetDate: string = outfitToSchedule.selectedDate ?? todayKey;
+    const type: 'saved' | 'favorite' = outfitToSchedule.outfitType === 'saved' ? 'saved' : 'favorite';
 
     const [y, m] = targetDate.split('-').map(Number);
     setCurrent(new Date(y, m - 1, 1));
     setSelectedDate(targetDate);
 
-    const existingOnDate = plans.find(x => x.date === targetDate);
     const incomingSorted = [...itemIds].sort().join(',');
-    const existingSorted = [...(existingOnDate?.itemIds ?? [])].sort().join(',');
-    if (existingOnDate && incomingSorted === existingSorted) {
-      Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.');
-      return;
-    }
 
-    scheduleOutfit({ date: targetDate, outfitName: name, outfitType: 'favorite', itemIds })
+    // Use functional update to avoid stale closure over plans
+    setPlansLocal(prev => {
+      const existingOnDate = prev.filter(x => x.date === targetDate);
+      const alreadyExists = existingOnDate.some(x => [...(x.itemIds ?? [])].sort().join(',') === incomingSorted);
+      if (alreadyExists) {
+        setTimeout(() => Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
+        return prev;
+      }
+      if (existingOnDate.length >= 2) {
+        setTimeout(() => Alert.alert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
+        return prev;
+      }
+      return [...prev, { date: targetDate, outfitName: name, outfitType: type, itemIds }];
+    });
+
+    // Persist in background
+    scheduleOutfit({ date: targetDate, outfitName: name, outfitType: type, itemIds })
       .then(saved => {
-        setPlans([
-          ...plans.filter(x => x.date !== targetDate),
-          { id: saved.id, date: targetDate, outfitName: name, outfitType: 'favorite', itemIds },
-        ]);
+        setPlansLocal(prev => prev.map(p =>
+          !p.id && p.date === targetDate && [...(p.itemIds ?? [])].sort().join(',') === incomingSorted
+            ? { ...p, id: saved.id }
+            : p
+        ));
       })
-      .catch(() => {
-        setPlans([
-          ...plans.filter(x => x.date !== targetDate),
-          { date: targetDate, outfitName: name, outfitType: 'favorite', itemIds },
-        ]);
-      });
+      .catch(() => {});
   }, [outfitToSchedule]);
 
   const year = current.getFullYear();
@@ -105,46 +126,53 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
   const prevMonth = () => setCurrent(new Date(year, month - 1, 1));
   const nextMonth = () => setCurrent(new Date(year, month + 1, 1));
 
-  const planForDate = (key: string) => plans.find(p => p.date === key);
+  const plansForDate = (key: string) => plans.filter(p => p.date === key);
 
   const assignOutfit = (outfit: SavedOutfit, type: 'saved' | 'favorite') => {
     if (!selectedDate) return;
-    const existing = plans.find(x => x.date === selectedDate);
     const incomingSorted = [...(outfit.itemIds ?? [])].sort().join(',');
-    const existingSorted = [...(existing?.itemIds ?? [])].sort().join(',');
-    if (existing && incomingSorted === existingSorted) {
-      Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.');
-      setShowPicker(false);
-      return;
-    }
-    if (existing?.id) deleteCalendarEvent(existing.id).catch(() => {});
+    const date = selectedDate;
 
-    scheduleOutfit({ date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds })
-      .then(saved => {
-        setPlans([
-          ...plans.filter(x => x.date !== selectedDate),
-          { id: saved.id, date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds },
-        ]);
-      })
-      .catch(() => {
-        setPlans([
-          ...plans.filter(x => x.date !== selectedDate),
-          { date: selectedDate, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds },
-        ]);
-      });
+    let blocked = false;
+    setPlansLocal(prev => {
+      const existingOnDate = prev.filter(x => x.date === date);
+      const alreadyExists = existingOnDate.some(x => [...(x.itemIds ?? [])].sort().join(',') === incomingSorted);
+      if (alreadyExists) {
+        blocked = true;
+        setTimeout(() => Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
+        return prev;
+      }
+      if (existingOnDate.length >= 2) {
+        blocked = true;
+        setTimeout(() => Alert.alert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
+        return prev;
+      }
+      return [...prev, { date, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds }];
+    });
+
+    if (!blocked) {
+      scheduleOutfit({ date, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds })
+        .then(saved => {
+          setPlansLocal(prev => prev.map(p =>
+            !p.id && p.date === date && [...(p.itemIds ?? [])].sort().join(',') === incomingSorted
+              ? { ...p, id: saved.id }
+              : p
+          ));
+        })
+        .catch(() => {});
+    }
     setShowPicker(false);
   };
 
-  const removePlan = (date: string) => {
-    const plan = plans.find(x => x.date === date);
-    if (plan?.id) deleteCalendarEvent(plan.id).catch(() => {});
-    setPlans(plans.filter(x => x.date !== date));
+  const removePlan = (planToRemove: OutfitPlan) => {
+    if (planToRemove.id) deleteCalendarEvent(planToRemove.id).catch(() => {});
+    setPlansLocal(prev => prev.filter(x => x !== planToRemove));
   };
 
   const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   while (cells.length % 7 !== 0) cells.push(null);
 
-  const selectedPlan = selectedDate ? planForDate(selectedDate) : null;
+  const selectedPlans = selectedDate ? plansForDate(selectedDate) : [];
   const selDateObj = selectedDate ? new Date(selectedDate + 'T00:00:00') : null;
 
   const getPieceItems = (plan: OutfitPlan): ClothingItem[] => {
@@ -185,7 +213,7 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
               {cells.map((day, i) => {
                 if (!day) return <View key={`e-${i}`} style={s.cell} />;
                 const key = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-                const plan = planForDate(key);
+                const dayPlans = plansForDate(key);
                 const isToday = key === todayKey;
                 const isSel = key === selectedDate;
                 return (
@@ -203,8 +231,12 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
                         <Text style={s.dayNum}>{day}</Text>
                       </View>
                     )}
-                    {plan && (
-                      <View style={[s.planDot, { backgroundColor: plan.outfitType === 'saved' ? '#a8d8ea' : '#f8c0c8' }]} />
+                    {dayPlans.length > 0 && (
+                      <View style={{ flexDirection: 'row', gap: 2, marginTop: 2 }}>
+                        {dayPlans.map((p, idx) => (
+                          <View key={idx} style={[s.planDot, { backgroundColor: p.outfitType === 'saved' ? '#a8d8ea' : '#f8c0c8' }]} />
+                        ))}
+                      </View>
                     )}
                   </TouchableOpacity>
                 );
@@ -219,43 +251,49 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
                 <Text style={s.detailDate}>
                   {selDateObj ? selDateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : ''}
                 </Text>
-                <TouchableOpacity onPress={() => setShowPicker(true)} style={s.addBtn} activeOpacity={0.85}>
-                  <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.addBtnInner}>
-                    <Plus size={16} color="white" />
-                    <Text style={s.addBtnTxt}>Plan Outfit</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
+                {selectedPlans.length < 2 && (
+                  <TouchableOpacity onPress={() => setShowPicker(true)} style={s.addBtn} activeOpacity={0.85}>
+                    <LinearGradient colors={['#f8c0c8', '#f8c0c8']} style={s.addBtnInner}>
+                      <Plus size={16} color="white" />
+                      <Text style={s.addBtnTxt}>Plan Outfit</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                )}
               </View>
 
-              {selectedPlan ? (
-                <View>
-                  <LinearGradient
-                    colors={selectedPlan.outfitType === 'saved' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']}
-                    style={s.planCard}
-                  >
-                    {selectedPlan.outfitType === 'saved'
-                      ? <Sparkles size={18} color="#a8d8ea" />
-                      : <Heart size={18} color="#f8c0c8" fill="#f8c0c8" />}
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.planName}>{selectedPlan.outfitName}</Text>
-                      <Text style={s.planType}>{selectedPlan.outfitType === 'saved' ? 'Saved Outfit' : 'Favourite'}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => removePlan(selectedDate)} hitSlop={8}>
-                      <X size={18} color="#9ca3af" />
-                    </TouchableOpacity>
-                  </LinearGradient>
-
-                  {/* Piece thumbnails */}
-                  {getPieceItems(selectedPlan).length > 0 && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                      {getPieceItems(selectedPlan).map(item => (
-                        <View key={item.id} style={s.pieceThumb}>
-                          <Image source={{ uri: item.image }} style={s.pieceThumbImg} resizeMode="cover" />
-                          <Text style={s.pieceThumbName} numberOfLines={1}>{item.name}</Text>
+              {selectedPlans.length > 0 ? (
+                <View style={{ gap: 10 }}>
+                  {selectedPlans.map((plan, idx) => (
+                    <View key={plan.id ?? idx}>
+                      <LinearGradient
+                        colors={plan.outfitType === 'saved' ? ['#e0f3ff', '#e0f3ff'] : ['#fde8ed', '#fde8ed']}
+                        style={s.planCard}
+                      >
+                        {plan.outfitType === 'saved'
+                          ? <Sparkles size={18} color="#a8d8ea" />
+                          : <Heart size={18} color="#f8c0c8" fill="#f8c0c8" />}
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.planName}>{plan.outfitName}</Text>
+                          <Text style={s.planType}>{plan.outfitType === 'saved' ? 'Mix & Match' : 'Recommendation'}</Text>
                         </View>
-                      ))}
-                    </ScrollView>
-                  )}
+                        <TouchableOpacity onPress={() => removePlan(plan)} hitSlop={8}>
+                          <X size={18} color="#9ca3af" />
+                        </TouchableOpacity>
+                      </LinearGradient>
+
+                      {/* Piece thumbnails */}
+                      {getPieceItems(plan).length > 0 && (
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                          {getPieceItems(plan).map(item => (
+                            <View key={item.id} style={s.pieceThumb}>
+                              <Image source={{ uri: item.image }} style={s.pieceThumbImg} resizeMode="cover" />
+                              <Text style={s.pieceThumbName} numberOfLines={1}>{item.name}</Text>
+                            </View>
+                          ))}
+                        </ScrollView>
+                      )}
+                    </View>
+                  ))}
                 </View>
               ) : (
                 <View style={s.emptyDay}>
@@ -270,16 +308,16 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
           {plans.length > 0 && (
             <View style={s.upcomingCard}>
               <Text style={s.upcomingTitle}>Upcoming Outfits</Text>
-              {plans.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5).map(p => {
+              {[...plans].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5).map((p, idx) => {
                 const d = new Date(p.date + 'T00:00:00');
                 return (
-                  <View key={p.date} style={s.upcomingRow}>
+                  <View key={p.id ?? `${p.date}-${idx}`} style={s.upcomingRow}>
                     <LinearGradient colors={p.outfitType === 'saved' ? ['#a8d8ea', '#a8d8ea'] : ['#f8c0c8', '#f8c0c8']} style={s.upcomingDot} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.upcomingName}>{p.outfitName}</Text>
                       <Text style={s.upcomingDate}>{d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
                     </View>
-                    <TouchableOpacity onPress={() => removePlan(p.date)} hitSlop={8}>
+                    <TouchableOpacity onPress={() => removePlan(p)} hitSlop={8}>
                       <X size={16} color="#9ca3af" />
                     </TouchableOpacity>
                   </View>

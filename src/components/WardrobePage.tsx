@@ -625,11 +625,17 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
         <ScheduleDatePicker
           visible={showSchedule}
           onClose={() => setShowSchedule(false)}
-          onConfirm={(dateKey) => onNavigate('calendar', {
-            outfitName: 'My Outfit',
-            itemIds: canvasItems.map(ci => ci.item.id),
-            selectedDate: dateKey,
-          })}
+          onConfirm={(dateKey) => {
+            const itemIds = canvasItems.map(ci => ci.item.id);
+            const sorted = [...itemIds].sort().join(',');
+            const match = savedOutfits.find(o => [...(o.itemIds ?? [])].sort().join(',') === sorted);
+            onNavigate('calendar', {
+              outfitName: match?.name ?? 'My Outfit',
+              outfitType: 'saved',
+              itemIds,
+              selectedDate: dateKey,
+            });
+          }}
         />
 
         {/* ── Save modal ── */}

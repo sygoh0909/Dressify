@@ -1,13 +1,15 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 import uuid
 from datetime import datetime, timezone
 
 from auth import get_user_id
-from db import upsert_calendar_event, get_calendar_events, delete_calendar_event
+from db import upsert_calendar_event, get_calendar_events, delete_calendar_event, count_calendar_events_for_date
 
 router = APIRouter()
+
+MAX_OUTFITS_PER_DAY = 2
 
 
 class ScheduleRequest(BaseModel):
@@ -20,6 +22,10 @@ class ScheduleRequest(BaseModel):
 
 @router.post("/schedule")
 def schedule(req: ScheduleRequest, user_id: str = Depends(get_user_id)):
+    existing_count = count_calendar_events_for_date(user_id, req.date)
+    if existing_count >= MAX_OUTFITS_PER_DAY:
+        raise HTTPException(status_code=400, detail="Maximum 2 outfits per day reached")
+
     event = {
         "id": str(uuid.uuid4()),
         "userId": user_id,

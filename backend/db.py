@@ -148,12 +148,20 @@ def delete_calendar_event(event_id: str, user_id: str) -> None:
 
 
 @with_retry
+def count_calendar_events_for_date(user_id: str, date: str) -> int:
+    res = (
+        _db().table("calendar_events")
+        .select("id", count="exact")
+        .eq("userId", user_id)
+        .eq("date", date)
+        .execute()
+    )
+    return res.count if res.count is not None else len(res.data or [])
+
+
+@with_retry
 def upsert_calendar_event(event: dict) -> dict:
     db = _db()
-    # Delete any existing event for this user+date before inserting (safe upsert)
-    db.table("calendar_events").delete() \
-      .eq("userId", event["userId"]).eq("date", event["date"]).execute()
-    # Try inserting with itemIds first; if the column doesn't exist yet, retry without it
     try:
         res = db.table("calendar_events").insert(event).execute()
     except Exception:
