@@ -50,7 +50,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Style preference integration** | User's saved style preferences (from onboarding or profile) influence outfit scoring via subtype affinity mapping |
 | **Colour harmony scoring** | Outfit pairs scored on neutral pairing, complementary harmony, and similar-colour matching |
 | **Formality matching** | Subtype-level formality scores (0–4 scale) ensure outfit pieces are at compatible dress levels |
-| **Outfit calendar** | Schedule up to 2 outfits per day; colour-coded labels distinguish Mix & Match (blue) from Recommendation (pink); optimistic UI updates for instant feedback; plans persist to Supabase and reload on app restart |
+| **Outfit calendar** | Schedule up to 2 outfits per day on any date (past or future); colour-coded labels distinguish Mix & Match (blue) from Recommendation (pink); optimistic UI updates for instant feedback; plans persist to Supabase and reload on app restart; "Upcoming Outfits" shows the next 5 planned dates from today onwards |
 | **Favourites** | Heart outfits from the swipe screen; they persist to Supabase as favourite outfits |
 | **Profile** | Display name, avatar (camera roll photo synced to Supabase metadata), wardrobe stats, editable name/email/password |
 | **Style preferences (Profile)** | View and edit style types and colour palettes directly from Profile > Preferences without re-running onboarding |
@@ -73,7 +73,9 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Auth** | Supabase Auth — email/password + Google OAuth via `expo-auth-session` |
 | **Database** | Supabase (Postgres) — wardrobe items, saved outfits, favourites, calendar events, user preferences |
 | **Storage** | Supabase Storage bucket `wardrobe-images` for clothing photos |
-| **Local persistence** | `@react-native-async-storage/async-storage` for session flags + wardrobe cache |
+| **Local persistence** | `@react-native-async-storage/async-storage` for session flags, wardrobe cache, and notification settings |
+| **Notifications** | `expo-notifications` — local scheduled notifications for outfit reminders (no push server required) |
+| **Safe areas** | `react-native-safe-area-context` — handles device safe area insets for status bar and gesture bar |
 | **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (u2net + ISNet-general-use fallback + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
 | **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network); serialized ML inference with threading lock for batch stability |
 | **Image display** | `expo-image` with memory + disk caching for fast wardrobe loading |
@@ -134,7 +136,8 @@ dressify-app/
     ├── services/
     │   ├── supabase.ts               # Supabase client (URL, anon key, AsyncStorage session)
     │   ├── api.ts                    # All HTTP calls to the Python backend + Supabase storage
-    │   └── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
+    │   ├── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
+    │   └── notifications.ts          # Local notification scheduling, permissions, and reminder time management
     │
     └── constants/
         └── wardrobe.ts               # Categories, sub-categories, colours, occasions, sample data
@@ -235,7 +238,7 @@ Recommendation state (queue, index, liked, phase) persists across page navigatio
 ### CalendarPage
 A monthly calendar view for planning outfits. Tapping a date highlights it and shows a detail panel below with all outfits scheduled for that day. The **Plan Outfit** button opens a modal to pick from saved outfits (Mix & Match saves) or favourites (liked recommendations). Each date supports up to **2 outfits** — planned dates show colour dots indicating outfit type (blue for Mix & Match, pink for Recommendation).
 
-Calendar plans are persisted to Supabase (`calendar_events` table) and reloaded on app restart — plans survive closing and reopening the app. An "Upcoming Outfits" list shows the next 5 planned dates. Outfits routed in from other screens (e.g. from recommendations or Mix & Match) are automatically scheduled to the selected date with optimistic UI updates — the outfit appears immediately while the backend save happens in the background.
+Calendar plans are persisted to Supabase (`calendar_events` table) and reloaded on app restart — plans survive closing and reopening the app. An "Upcoming Outfits" list shows the next 5 planned dates from today onwards. Users can schedule outfits to any date (past or future). Outfits routed in from other screens (e.g. from recommendations or Mix & Match) are automatically scheduled to the selected date with optimistic UI updates — the outfit appears immediately while the backend save happens in the background. When notifications are enabled, a local reminder is scheduled for each planned day at the user's chosen time and cancelled when an outfit is removed.
 
 ### ProfilePage
 Shows the user's avatar, display name, and email. The avatar is tappable — picking a new photo from the camera roll updates it locally and saves it to Supabase user metadata so it persists across sessions.
@@ -244,7 +247,7 @@ Three stat cards show wardrobe item count, saved outfit count, and favourite cou
 
 **Preferences section:**
 - **Style Preferences** — opens a full modal to view/edit style types (6 options: Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) and colour palettes (6 palettes with swatch previews); saves directly to Supabase
-- **Notifications** — toggle switch (UI only)
+- **Notifications** — toggle switch enables local outfit reminders; when enabled, a time picker modal lets users set their preferred reminder time (hour + minute in 5-min increments); reminders are scheduled via `expo-notifications` for each planned calendar day at the chosen time; settings persist in AsyncStorage
 
 **Account section:**
 - **Edit Profile** — modal with display name, email, and password change (requires current password verification)
@@ -311,6 +314,21 @@ AsyncStorage helpers for lightweight device-local flags and caching:
 | `hasOnboarded` / `markOnboarded` | `dressify_has_onboarded` | General onboarding completion |
 | `getCachedWardrobe` / `setCachedWardrobe` | `dressify_wardrobe_cache_<userId>` | Cached wardrobe data for instant display on app open |
 | `clearAllAppData` | all keys | Full reset (e.g. factory reset) |
+
+### `src/services/notifications.ts`
+
+Manages local outfit reminder notifications via `expo-notifications`. All settings persist in AsyncStorage.
+
+| Function | Purpose |
+|---|---|
+| `requestPermissions` | Request notification permissions from the device |
+| `getNotifEnabled` / `setNotifEnabled` | Read/write notification enabled state |
+| `getReminderTime` / `setReminderTime` | Read/write preferred reminder time (hour + minute, default 08:00) |
+| `scheduleOutfitReminder` | Schedule a local notification for a specific outfit on a given date |
+| `cancelOutfitReminder` | Cancel a previously scheduled notification by event ID |
+| `rescheduleAllReminders` | Cancel all and re-schedule from current plans (called when time changes or toggle is flipped) |
+| `cancelAllReminders` | Cancel all scheduled notifications |
+| `setupAndroidChannel` | Create the Android notification channel on app start |
 
 ---
 
