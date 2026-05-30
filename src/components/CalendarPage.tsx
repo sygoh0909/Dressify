@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert,
-  Modal, Pressable, SafeAreaView, Image, ActivityIndicator, Platform, StatusBar,
+  Modal, Pressable, Image, ActivityIndicator, Platform, StatusBar,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import { getSavedOutfits, getFavourites, scheduleOutfit, getCalendarEvents, deleteCalendarEvent } from '../services/api';
 import type { SavedOutfit } from '../services/api';
 import type { ClothingItem } from '../../App';
+import { scheduleOutfitReminder, cancelOutfitReminder } from '../services/notifications';
 
 interface CalendarPageProps {
   onNavigate: (page: string, data?: any) => void;
@@ -114,6 +116,7 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
             ? { ...p, id: saved.id }
             : p
         ));
+        scheduleOutfitReminder(saved.id, targetDate, name);
       })
       .catch(() => {});
   }, [outfitToSchedule]);
@@ -158,6 +161,7 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
               ? { ...p, id: saved.id }
               : p
           ));
+          scheduleOutfitReminder(saved.id, date, outfit.name);
         })
         .catch(() => {});
     }
@@ -165,7 +169,10 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
   };
 
   const removePlan = (planToRemove: OutfitPlan) => {
-    if (planToRemove.id) deleteCalendarEvent(planToRemove.id).catch(() => {});
+    if (planToRemove.id) {
+      deleteCalendarEvent(planToRemove.id).catch(() => {});
+      cancelOutfitReminder(planToRemove.id);
+    }
     setPlansLocal(prev => prev.filter(x => x !== planToRemove));
   };
 
@@ -183,7 +190,7 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <Text style={s.headerTitle}>Outfit Calendar</Text>
@@ -305,10 +312,10 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
           )}
 
           {/* Upcoming planned */}
-          {plans.length > 0 && (
+          {plans.filter(p => p.date >= todayKey).length > 0 && (
             <View style={s.upcomingCard}>
               <Text style={s.upcomingTitle}>Upcoming Outfits</Text>
-              {[...plans].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5).map((p, idx) => {
+              {[...plans].filter(p => p.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5).map((p, idx) => {
                 const d = new Date(p.date + 'T00:00:00');
                 return (
                   <View key={p.id ?? `${p.date}-${idx}`} style={s.upcomingRow}>

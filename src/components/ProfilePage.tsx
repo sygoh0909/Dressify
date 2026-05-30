@@ -2,9 +2,10 @@
 import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Switch, Modal, Pressable, SafeAreaView, Alert, TextInput,
+  Switch, Modal, Pressable, Alert, TextInput,
   KeyboardAvoidingView, Platform, Image, StatusBar,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff, Camera, ChevronDown, ChevronUp, MessageSquare, Send } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -15,6 +16,12 @@ import {
   getUserPreferences, saveUserPreferences,
 } from '../services/api';
 import type { SavedOutfit, UserPreferences } from '../services/api';
+import {
+  requestPermissions, getNotifEnabled, setNotifEnabled,
+  getReminderTime, setReminderTime, rescheduleAllReminders,
+  setupAndroidChannel,
+} from '../services/notifications';
+import { getCalendarEvents } from '../services/api';
 
 interface ProfilePageProps {
   onNavigate: (page: string) => void;
@@ -36,7 +43,12 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const setFavs  = (updater: (prev: SavedOutfit[]) => SavedOutfit[]) => onFavOutfitsChange?.(updater);
 
   const [modal, setModal]         = useState<'outfits' | 'favorites' | null>(null);
-  const [notifOn, setNotifOn]     = useState(true);
+  const [notifOn, setNotifOn]     = useState(false);
+  const [reminderHour, setReminderHour] = useState(8);
+  const [reminderMinute, setReminderMinute] = useState(0);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [tempHour, setTempHour] = useState(8);
+  const [tempMinute, setTempMinute] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [editName, setEditName]       = useState('');
@@ -118,6 +130,42 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     const pic = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture ?? '';
     if (pic) setProfilePicUri(pic);
   }, []);
+
+  useEffect(() => {
+    setupAndroidChannel();
+    getNotifEnabled().then(setNotifOn);
+    getReminderTime().then(({ hour, minute }) => {
+      setReminderHour(hour);
+      setReminderMinute(minute);
+      setTempHour(hour);
+      setTempMinute(minute);
+    });
+  }, []);
+
+  const handleNotifToggle = async (val: boolean) => {
+    setNotifOn(val);
+    if (val) {
+      const granted = await requestPermissions();
+      if (!granted) {
+        setNotifOn(false);
+        Alert.alert('Permission Required', 'Please enable notifications in your device settings.');
+        return;
+      }
+      setShowTimePicker(true);
+    }
+    await setNotifEnabled(val);
+    const events = await getCalendarEvents().catch(() => []);
+    await rescheduleAllReminders(events);
+  };
+
+  const handleSaveTime = async () => {
+    setReminderHour(tempHour);
+    setReminderMinute(tempMinute);
+    await setReminderTime(tempHour, tempMinute);
+    setShowTimePicker(false);
+    const events = await getCalendarEvents().catch(() => []);
+    await rescheduleAllReminders(events);
+  };
 
   useEffect(() => {
     getUserPreferences().then(prefs => {
@@ -271,7 +319,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
 
         {/* Header */}
         <View style={s.header}>
@@ -335,12 +383,21 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
                 <Text style={s.chevron}>›</Text>
               </TouchableOpacity>
               <View style={[s.settingsRow, s.settingsBorder]}>
-                <View style={s.settingsLeft}>
+                <View style={[s.settingsLeft, { flex: 1 }]}>
                   <View style={s.settingsIconWrap}><Bell size={18} color="#6b7280" /></View>
-                  <Text style={s.settingsLabel}>Notifications</Text>
+                  <View>
+                    <Text style={s.settingsLabel}>Notifications</Text>
+                    {notifOn && (
+                      <TouchableOpacity onPress={() => { setTempHour(reminderHour); setTempMinute(reminderMinute); setShowTimePicker(true); }}>
+                        <Text style={{ fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: '#f8c0c8', marginTop: 2 }}>
+                          Remind at {String(reminderHour).padStart(2, '0')}:{String(reminderMinute).padStart(2, '0')}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 </View>
                 <Switch
-                  value={notifOn} onValueChange={setNotifOn}
+                  value={notifOn} onValueChange={handleNotifToggle}
                   trackColor={{ false: '#e5e7eb', true: '#f8c0c8' }}
                   thumbColor="white"
                 />
@@ -729,6 +786,60 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
                   </View>
                 )}
               </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Notification Time Picker modal */}
+        <Modal visible={showTimePicker} transparent animationType="slide" statusBarTranslucent>
+          <Pressable style={s.overlay} onPress={() => setShowTimePicker(false)}>
+            <Pressable style={s.sheet} onPress={() => {}}>
+              <View style={s.sheetHandle} />
+              <Text style={s.sheetTitle}>Reminder Time</Text>
+              <Text style={{ fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 20 }}>
+                Get notified about your planned outfit at this time
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 24 }}>
+                <View style={{ alignItems: 'center' }}>
+                  <TouchableOpacity onPress={() => setTempHour(h => (h + 1) % 24)} style={{ padding: 8 }}>
+                    <ChevronUp size={22} color="#374151" />
+                  </TouchableOpacity>
+                  <View style={{ backgroundColor: '#f3f4f6', borderRadius: 12, width: 64, height: 56, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 28, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' }}>
+                      {String(tempHour).padStart(2, '0')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setTempHour(h => (h - 1 + 24) % 24)} style={{ padding: 8 }}>
+                    <ChevronDown size={22} color="#374151" />
+                  </TouchableOpacity>
+                  <Text style={{ fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 }}>Hour</Text>
+                </View>
+                <Text style={{ fontSize: 28, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' }}>:</Text>
+                <View style={{ alignItems: 'center' }}>
+                  <TouchableOpacity onPress={() => setTempMinute(m => (m + 5) % 60)} style={{ padding: 8 }}>
+                    <ChevronUp size={22} color="#374151" />
+                  </TouchableOpacity>
+                  <View style={{ backgroundColor: '#f3f4f6', borderRadius: 12, width: 64, height: 56, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 28, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' }}>
+                      {String(tempMinute).padStart(2, '0')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setTempMinute(m => (m - 5 + 60) % 60)} style={{ padding: 8 }}>
+                    <ChevronDown size={22} color="#374151" />
+                  </TouchableOpacity>
+                  <Text style={{ fontSize: 11, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginTop: 2 }}>Min</Text>
+                </View>
+              </View>
+              <TouchableOpacity onPress={handleSaveTime} activeOpacity={0.85}>
+                <LinearGradient
+                  colors={['#f8c0c8', '#a8d8ea']}
+                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                  style={s.saveProfileBtn}
+                >
+                  <Check size={18} color="white" strokeWidth={3} />
+                  <Text style={s.saveProfileBtnTxt}>Save Time</Text>
+                </LinearGradient>
+              </TouchableOpacity>
             </Pressable>
           </Pressable>
         </Modal>

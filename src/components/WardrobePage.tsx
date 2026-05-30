@@ -3,10 +3,11 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Modal, Pressable, SafeAreaView, Dimensions,
+  Modal, Pressable, Dimensions,
   TextInput, Alert, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Save, X, Calendar, Check, Sparkles, Shirt, Zap, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -62,14 +63,14 @@ function ScheduleDatePicker({ visible, onClose, onConfirm }: {
               const isToday = key === todayKey;
               const isPast = key < todayKey;
               return (
-                <TouchableOpacity key={key} style={sdp.cell} onPress={() => !isPast && setSelected(key)} activeOpacity={isPast ? 1 : 0.75}>
+                <TouchableOpacity key={key} style={sdp.cell} onPress={() => setSelected(key)} activeOpacity={0.75}>
                   {isSel ? (
                     <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={sdp.circle}>
                       <Text style={sdp.dayNumSel}>{day}</Text>
                     </LinearGradient>
                   ) : (
-                    <View style={[sdp.circle, isToday && sdp.circleToday, isPast && sdp.circlePast]}>
-                      <Text style={[sdp.dayNum, isToday && sdp.dayNumToday, isPast && sdp.dayNumPast]}>{day}</Text>
+                    <View style={[sdp.circle, isToday && sdp.circleToday]}>
+                      <Text style={[sdp.dayNum, isToday && sdp.dayNumToday]}>{day}</Text>
                     </View>
                   )}
                 </TouchableOpacity>
@@ -409,7 +410,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
   return (
     <View style={styles.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
 
         {/* Header */}
         <View style={styles.header}>

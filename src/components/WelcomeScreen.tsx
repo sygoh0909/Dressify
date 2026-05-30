@@ -4,8 +4,9 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
   TextInput, ScrollView, Dimensions,
   KeyboardAvoidingView, Platform, Pressable,
-  ActivityIndicator, Alert, SafeAreaView,
+  ActivityIndicator, Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { X, Mail, Lock, User, Eye, EyeOff } from 'lucide-react-native';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';

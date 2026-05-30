@@ -1,4 +1,5 @@
-import { View, Text, TouchableOpacity, StyleSheet, Platform, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, Shirt, Sparkles, Calendar, User } from 'lucide-react-native';
 
 interface BottomNavigationProps {
@@ -15,8 +16,9 @@ const NAV = [
 ];
 
 export function BottomNavigation({ currentPage, onNavigate }: BottomNavigationProps) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[s.bar, Platform.OS === 'android' && { paddingBottom: (StatusBar.currentHeight ?? 24) }]}>
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       {NAV.map(({ id, label, Icon }) => {
         const active = currentPage === id;
         return (
@@ -38,7 +40,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#f3f4f6',
     paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 8 : 24,
+    paddingBottom: 8,
     paddingHorizontal: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -3 },

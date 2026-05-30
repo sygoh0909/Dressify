@@ -2,10 +2,11 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Alert,
-  Animated, PanResponder, Dimensions, SafeAreaView, Modal,
+  Animated, PanResponder, Dimensions, Modal,
   Pressable, ScrollView, Platform, StatusBar,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Heart, X as XIcon, Sparkles, Sliders, Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -594,16 +595,16 @@ function DatePickerModal({ visible, onClose, onConfirm }: {
               return (
                 <TouchableOpacity
                   key={key} style={dp.cell}
-                  onPress={() => !isPast && setSelected(key)}
-                  activeOpacity={isPast ? 1 : 0.75}
+                  onPress={() => setSelected(key)}
+                  activeOpacity={0.75}
                 >
                   {isSel ? (
                     <LinearGradient colors={['#f8c0c8', '#a8d8ea']} style={dp.circle}>
                       <Text style={dp.dayNumSel}>{day}</Text>
                     </LinearGradient>
                   ) : (
-                    <View style={[dp.circle, isToday && dp.circleToday, isPast && dp.circlePast]}>
-                      <Text style={[dp.dayNum, isToday && dp.dayNumToday, isPast && dp.dayNumPast]}>{day}</Text>
+                    <View style={[dp.circle, isToday && dp.circleToday]}>
+                      <Text style={[dp.dayNum, isToday && dp.dayNumToday]}>{day}</Text>
                     </View>
                   )}
                 </TouchableOpacity>
@@ -854,7 +855,7 @@ export function OutfitRecommendationsSwipe({
   if (phase === 'filter') return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <Text style={s.headerTitle}>Outfit Recs</Text>
@@ -1046,7 +1047,7 @@ export function OutfitRecommendationsSwipe({
   if (phase === 'finished') return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
           <View style={{ width: 40 }} />
           <Text style={s.headerTitle}>Outfit Recs</Text>
@@ -1117,7 +1118,7 @@ export function OutfitRecommendationsSwipe({
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
 
         <View style={s.header}>
           <TouchableOpacity onPress={() => { setPhase('filter'); stateRef.current.phase = 'filter'; }} style={s.iconBtn} hitSlop={8}>

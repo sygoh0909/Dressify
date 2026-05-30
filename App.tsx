@@ -1,5 +1,10 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Alert, LogBox } from 'react-native';
+
+LogBox.ignoreLogs([
+  'expo-notifications',
+]);
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import {
@@ -405,12 +410,14 @@ export default function App() {
   }
 
   return (
-    <AuthProvider>
-      <View style={st.root} onLayout={onLayout}>
-        <StatusBar style="dark" />
-        <AppInner />
-      </View>
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <View style={st.root} onLayout={onLayout}>
+          <StatusBar style="dark" />
+          <AppInner />
+        </View>
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }
 

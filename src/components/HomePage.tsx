@@ -2,10 +2,11 @@
 import { useState, useCallback, memo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
-  FlatList, Dimensions, Pressable, SafeAreaView,
+  FlatList, Dimensions, Pressable,
   KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert, StatusBar, Vibration,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Search, Plus, Camera, Upload, X, Edit2, Trash2, Check } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
@@ -185,7 +186,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
 
         {/* Header */}
         <View style={s.header}>
@@ -537,7 +538,7 @@ const s = StyleSheet.create({
   emptyTitle: { fontSize: 16, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#6b7280' },
   emptySub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center' },
 
-  fabWrap: { alignItems: 'flex-end', paddingVertical: 10, paddingHorizontal: 20, backgroundColor: 'transparent', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.5, shadowRadius: 14, elevation: 10 },
+  fabWrap: { alignItems: 'flex-end', paddingVertical: 10, paddingHorizontal: 20 },
   fab: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 22, paddingVertical: 16, borderRadius: 100 },
   fabTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
 

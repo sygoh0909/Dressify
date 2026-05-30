@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, SafeAreaView, Dimensions, ActivityIndicator, Alert, FlatList, Platform, StatusBar,
+  TextInput, Dimensions, ActivityIndicator, Alert, FlatList, Platform, StatusBar,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown, ChevronUp } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -401,7 +402,7 @@ function BatchReviewScreen({
   return (
     <View style={{ flex: 1 }}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
 
         {/* Header */}
         <View style={s.header}>
@@ -734,7 +735,7 @@ function SingleAddPage({
   return (
     <View style={s.root}>
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
           <TouchableOpacity onPress={() => onNavigate('home')} style={s.backBtn} hitSlop={8}>
             <ArrowLeft size={24} color="#374151" />
