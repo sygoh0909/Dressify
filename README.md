@@ -44,13 +44,13 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Season inference** | Automatic season tagging based on detected colours |
 | **Batch upload** | Select up to 20 photos at once; analysed with controlled concurrency (2 at a time) to prevent backend overload; 90-second timeout with exponential backoff retries; reviewed before saving |
 | **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits; bg-removed images cached across sessions |
-| **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference |
+| **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference; when no filters are selected, user's saved preferences automatically boost matching items |
 | **Occasion-aware filtering** | Hard garment-type exclusion rules: Formal excludes shorts/T-shirts; Date Night excludes casual/sporty; Workout whitelists activewear only |
 | **Colour palette filter** | Pick a colour palette (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) before generating; if no match, similar colours are suggested |
 | **Style preference integration** | User's saved style preferences (from onboarding or profile) influence outfit scoring via subtype affinity mapping |
 | **Colour harmony scoring** | Outfit pairs scored on neutral pairing, complementary harmony, and similar-colour matching |
 | **Formality matching** | Subtype-level formality scores (0–4 scale) ensure outfit pieces are at compatible dress levels |
-| **Outfit calendar** | Assign saved or favourite outfits to specific dates; plans persist to Supabase and reload on app restart |
+| **Outfit calendar** | Schedule up to 2 outfits per day; colour-coded labels distinguish Mix & Match (blue) from Recommendation (pink); optimistic UI updates for instant feedback; plans persist to Supabase and reload on app restart |
 | **Favourites** | Heart outfits from the swipe screen; they persist to Supabase as favourite outfits |
 | **Profile** | Display name, avatar (camera roll photo synced to Supabase metadata), wardrobe stats, editable name/email/password |
 | **Style preferences (Profile)** | View and edit style types and colour palettes directly from Profile > Preferences without re-running onboarding |
@@ -213,7 +213,9 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 - Style affinity (user's saved style preferences boost matching subtypes)
 - Palette preference (user's colour palettes boost items in preferred colour families)
 
-**Filter phase** — choose an occasion, style, and/or colour palette before generating. All filters are optional — if nothing is selected, saved user preferences (from profile/onboarding) are used for soft scoring:
+**Dress + outerwear rule** — when a Dress is the main piece, Vests are excluded from outerwear pairing (only Jackets, Coats, Blazers, etc. are allowed) to avoid awkward combinations.
+
+**Filter phase** — choose an occasion, style, and/or colour palette before generating. All filters are optional — if nothing is selected, saved user preferences (from profile/onboarding) are used for soft scoring (+25 style match, +20 colour match):
 - **Occasion filter** (Casual, Formal, Party, Date Night, Workout) — applies garment-type exclusion rules:
   - Formal: excludes Shorts, T-Shirt, Tank Top, Hoodie, Joggers, Leggings
   - Date Night: excludes Shorts, Joggers, Leggings, Hoodie, T-Shirt, Tank Top
@@ -231,9 +233,9 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 Recommendation state (queue, index, liked, phase) persists across page navigation via App.tsx state lifting.
 
 ### CalendarPage
-A monthly calendar view for planning outfits. Tapping a date highlights it and shows a detail panel below. The **Plan Outfit** button opens a modal to pick from saved outfits (Mix & Match saves) or favourites (liked recommendations). Planned dates show a small colour dot.
+A monthly calendar view for planning outfits. Tapping a date highlights it and shows a detail panel below with all outfits scheduled for that day. The **Plan Outfit** button opens a modal to pick from saved outfits (Mix & Match saves) or favourites (liked recommendations). Each date supports up to **2 outfits** — planned dates show colour dots indicating outfit type (blue for Mix & Match, pink for Recommendation).
 
-Calendar plans are persisted to Supabase (`calendar_events` table) and reloaded on app restart — plans survive closing and reopening the app. An "Upcoming Outfits" list shows the next 5 planned dates. Outfits routed in from other screens (e.g. from recommendations) are automatically scheduled to the date chosen in the date picker.
+Calendar plans are persisted to Supabase (`calendar_events` table) and reloaded on app restart — plans survive closing and reopening the app. An "Upcoming Outfits" list shows the next 5 planned dates. Outfits routed in from other screens (e.g. from recommendations or Mix & Match) are automatically scheduled to the selected date with optimistic UI updates — the outfit appears immediately while the backend save happens in the background.
 
 ### ProfilePage
 Shows the user's avatar, display name, and email. The avatar is tappable — picking a new photo from the camera roll updates it locally and saves it to Supabase user metadata so it persists across sessions.
@@ -281,7 +283,7 @@ All communication with the Python backend and Supabase.
 | `saveUserPreferences` | POST | `/user/preferences` | Save style + colour preferences |
 | `analyzeClothingImage` | POST | `/scan/analyze` | Analyse an image URL or base64 for clothing metadata |
 | `removeBgFromUrl` | POST | `/scan/remove-bg-from-url` | Remove background from a public image URL; returns base64 |
-| `scheduleOutfit` | POST | `/calendar/schedule` | Save a calendar outfit plan to Supabase |
+| `scheduleOutfit` | POST | `/calendar/schedule` | Save a calendar outfit plan to Supabase (max 2 per day enforced server-side) |
 | `getCalendarEvents` | GET | `/calendar` | Fetch all calendar plans for the user |
 | `deleteCalendarEvent` | DELETE | `/calendar/:id` | Remove a calendar plan |
 | `uploadClothingImage` | — | Supabase Storage | Reads a local file URI, encodes to base64, uploads to `wardrobe-images` bucket |
@@ -374,12 +376,14 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
   userId: string
   date: string              // YYYY-MM-DD
   outfitName: string
-  outfitType: string        // 'saved' | 'favourite'
+  outfitType: string        // 'saved' (Mix & Match) | 'favorite' (Recommendation)
   itemIds?: string[]        // IDs of items in the outfit
   notes?: string
   createdAt?: string
 }
 ```
+
+Multiple events per date are allowed (up to 2 per user per day, enforced server-side).
 
 ### UserPreferences
 
@@ -461,7 +465,7 @@ Key Python dependencies:
    SUPABASE_KEY=<your-service-role-key>
    ```
 
-4. **Database schema** — run `backend/schema.sql` in the Supabase SQL editor to create all required tables (`wardrobe_items`, `saved_outfits`, `favourite_outfits`, `calendar_events`, `user_preferences`).
+4. **Database schema** — run `backend/schema.sql` in the Supabase SQL editor to create all required tables (`wardrobe_items`, `saved_outfits`, `favourite_outfits`, `calendar_events`, `user_preferences`). The schema allows multiple calendar events per date (no unique constraint on userId+date); the 2-per-day limit is enforced at the API layer.
 
 5. **Google OAuth** — in your Supabase project, add the Expo redirect URI (`exp://<your-ip>:8081`) to the Google OAuth allowed redirect URLs.
 
@@ -490,7 +494,7 @@ Verify it's reachable from your phone by opening `http://<your-ip>:8000/docs` in
 |---|---|---|
 | `wardrobe.py` | `/wardrobe` | GET/POST/PUT/DELETE `/items` |
 | `saved_outfits.py` | `/saved-outfits` | CRUD for saved outfits + `/favourites` CRUD |
-| `calendar.py` | `/calendar` | POST `/schedule`, GET `/calendar`, DELETE `/:id` |
+| `calendar.py` | `/calendar` | POST `/schedule` (max 2 per day), GET `/calendar`, DELETE `/:id` |
 | `scan.py` | `/scan` | POST `/analyze`, `/add-and-analyze`, `/remove-bg`, `/remove-bg-from-url`, `/check-quality`, `/upload-and-analyze` |
 | `preferences.py` | `/user` | GET/POST `/preferences`, GET `/profile-stats`, GET `/bootstrap` |
 | `tryon.py` | `/tryon` | POST `/mix-and-match`, `/recommend` (stubs — handled client-side) |
