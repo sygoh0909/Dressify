@@ -529,8 +529,8 @@ const sc = StyleSheet.create({
   extraBadge:  { alignItems: 'center', justifyContent: 'center', backgroundColor: '#f9f1f3' },
   extraTxt:    { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#c4929a' },
   outfitName:  { fontSize: 26, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e', textAlign: 'center' },
-  occasionBadge: { backgroundColor: '#fff0f4', borderRadius: 100, borderWidth: 1.5, borderColor: '#f8c0c8', paddingHorizontal: 16, paddingVertical: 5 },
-  occasionTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
+  occasionBadge: { backgroundColor: '#fff0f4', borderRadius: 100, borderWidth: 1.5, borderColor: '#f8c0c8', paddingHorizontal: 16, paddingVertical: 5, justifyContent: 'center', alignItems: 'center' },
+  occasionTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   divider:     { width: 40, height: 1.5, backgroundColor: '#f3e8ea', borderRadius: 1 },
   pieceNames:  { alignItems: 'center', gap: 3 },
   pieceName:   { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', maxWidth: 260, textAlign: 'center' },
@@ -1243,7 +1243,7 @@ const s = StyleSheet.create({
     backgroundColor: '#f9f1f3', borderWidth: 1.5, borderColor: '#f8c0c8',
     alignItems: 'center', justifyContent: 'center',
   },
-  skipBtnTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
+  skipBtnTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   filterScroll: { padding: 24, paddingBottom: 80 },
   filterHero:   { alignItems: 'center', paddingBottom: 24, gap: 8 },
@@ -1252,8 +1252,8 @@ const s = StyleSheet.create({
   filterSectionLabel: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151', marginBottom: 10 },
   filterHint: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 10, marginTop: -4 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip:    { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6' },
-  chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center' },
+  chip:    { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6', justifyContent: 'center', alignItems: 'center' },
+  chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   photoBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: 14, marginBottom: 14, borderWidth: 1.5 },
   photoBannerOk:      { backgroundColor: '#f9f1f3', borderColor: '#f8c0c8' },
@@ -1269,7 +1269,7 @@ const s = StyleSheet.create({
     height: 56, borderRadius: 100, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 6,
   },
-  startBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
+  startBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   finishedEmoji: { fontSize: 56, marginBottom: 12 },
   finishedTitle: { fontSize: 22, fontFamily: 'PlusJakartaSans_700Bold', color: '#2d1a1e', marginBottom: 6 },
@@ -1304,20 +1304,20 @@ const s = StyleSheet.create({
     backgroundColor: 'white', borderWidth: 1.5, borderColor: '#fed7aa',
   },
   filterWarnDot:     { width: 12, height: 12, borderRadius: 6, borderWidth: 1 },
-  filterWarnChipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#92400e' },
+  filterWarnChipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#92400e', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   filterWarnShowBtn: {
     marginTop: 10, alignSelf: 'flex-start',
     paddingHorizontal: 14, paddingVertical: 7, borderRadius: 100,
     backgroundColor: '#f97316',
   },
-  filterWarnShowTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  filterWarnShowTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_700Bold', color: 'white', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   changeFiltersBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     paddingVertical: 14, borderRadius: 100,
     backgroundColor: '#f9f1f3', borderWidth: 1.5, borderColor: '#f8c0c8',
   },
-  changeFiltersTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
+  changeFiltersTxt: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   colorChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   colorChip: {
@@ -1330,6 +1330,6 @@ const s = StyleSheet.create({
     shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 2,
   },
   colorDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5 },
-  colorChipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  colorChipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   colorChipTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: '#c4929a' },
 });

@@ -3,7 +3,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEYS = {
-  BODY_PHOTO_URI: 'dressify_body_photo_uri',
   HAS_ONBOARDED:  'dressify_has_onboarded',
 };
 
@@ -27,27 +26,6 @@ export async function markStylePrefsSeen(userId: string): Promise<void> {
 export async function clearStylePrefsSeen(userId: string): Promise<void> {
   try {
     await AsyncStorage.removeItem(stylePrefsKey(userId));
-  } catch {}
-}
-
-// ── Body Photo (Mix & Match) ───────────────────────────────────
-// Persists the user's body photo URI across sessions
-export async function getBodyPhoto(): Promise<string | null> {
-  try {
-    const val = await AsyncStorage.getItem(KEYS.BODY_PHOTO_URI);
-    return val ?? null;
-  } catch { return null; }
-}
-
-export async function saveBodyPhoto(uri: string): Promise<void> {
-  try {
-    await AsyncStorage.setItem(KEYS.BODY_PHOTO_URI, uri);
-  } catch {}
-}
-
-export async function clearBodyPhoto(): Promise<void> {
-  try {
-    await AsyncStorage.removeItem(KEYS.BODY_PHOTO_URI);
   } catch {}
 }
 

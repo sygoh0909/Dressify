@@ -53,6 +53,6 @@ const s = StyleSheet.create({
     position: 'absolute', top: -10, width: 36, height: 3,
     borderRadius: 2, backgroundColor: '#f8c0c8',
   },
-  label: { fontSize: 10, color: '#9ca3af', fontFamily: 'PlusJakartaSans_500Medium', textAlign: 'center' },
+  label: { fontSize: 10, color: '#9ca3af', fontFamily: 'PlusJakartaSans_500Medium', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   labelActive: { color: '#f8c0c8', fontFamily: 'PlusJakartaSans_700Bold' },
 });

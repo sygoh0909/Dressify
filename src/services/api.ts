@@ -16,16 +16,6 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-async function authHeadersNoContentType(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  const userId = data.session?.user?.id || 'anonymous';
-  const token  = data.session?.access_token || '';
-  return {
-    'x-user-id': userId,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
 // ── Base fetch ──────────────────────────────────────────────────
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = await authHeaders();
@@ -57,17 +47,6 @@ export interface ProfileStats {
   favourites: number;
 }
 
-export interface TryOnResult {
-  compositeBase64: string;
-  mimeType: string;
-}
-
-export interface RecommendedOutfitTryOn {
-  id: string; name: string; occasion: string;
-  itemIds: string[];
-  pieces: { id: string; name: string; image: string }[];
-  compositeBase64: string; mimeType: string;
-}
 
 // ── Wardrobe ─────────────────────────────────────────────────────
 export const getWardrobeItems = () =>
@@ -129,38 +108,6 @@ export const getProfileStats = () =>
   apiFetch<{ success: boolean } & ProfileStats>('user/profile-stats')
     .then(({ success, ...stats }) => stats as ProfileStats);
 
-// ── Try-on: Mix & Match ───────────────────────────────────────────
-export async function mixAndMatch(bodyPhotoUri: string, itemIds: string[]): Promise<TryOnResult> {
-  const headers = await authHeadersNoContentType();
-  const form = new FormData();
-  (form as any).append('body_photo', { uri: bodyPhotoUri, type: 'image/jpeg', name: 'body.jpg' } as any);
-  (form as any).append('item_ids', JSON.stringify(itemIds));
-
-  const res = await fetch(`${API_BASE_URL}/tryon/mix-and-match`, {
-    method: 'POST', headers, body: form,
-  });
-  if (!res.ok) throw new Error(`Try-on failed: ${await res.text()}`);
-  const data = await res.json();
-  return { compositeBase64: data.compositeBase64, mimeType: data.mimeType };
-}
-
-// ── Try-on: Recommendations ───────────────────────────────────────
-export async function recommendTryOn(
-  bodyPhotoUri: string,
-  occasion: string = 'Casual',
-): Promise<RecommendedOutfitTryOn[]> {
-  const headers = await authHeadersNoContentType();
-  const form = new FormData();
-  (form as any).append('body_photo', { uri: bodyPhotoUri, type: 'image/jpeg', name: 'body.jpg' } as any);
-  (form as any).append('occasion', occasion);
-
-  const res = await fetch(`${API_BASE_URL}/tryon/recommend`, {
-    method: 'POST', headers, body: form,
-  });
-  if (!res.ok) throw new Error(`Recommendation try-on failed: ${await res.text()}`);
-  const data = await res.json();
-  return data.outfits ?? [];
-}
 
 // ── Scan / analyze ────────────────────────────────────────────────
 export const analyzeClothingImage = (params: { imageUrl?: string; imageBase64?: string }) =>

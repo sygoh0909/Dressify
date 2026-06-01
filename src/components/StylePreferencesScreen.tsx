@@ -228,7 +228,7 @@ const s = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 10,
   },
   backBtn: { paddingHorizontal: 20, justifyContent: 'center' },
-  backBtnTxt: { fontFamily: 'PlusJakartaSans_600SemiBold', color: '#5c474a', fontSize: 15 },
+  backBtnTxt: { fontFamily: 'PlusJakartaSans_600SemiBold', color: '#5c474a', fontSize: 15, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   ctaBtn: { height: 56, borderRadius: 100, alignItems: 'center', justifyContent: 'center', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12, elevation: 6 },
-  ctaBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16 },
+  ctaBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 });

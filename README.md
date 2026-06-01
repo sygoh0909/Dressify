@@ -112,8 +112,7 @@ dressify-app/
 │       ├── calendar.py              # /calendar/schedule, GET /calendar, DELETE /calendar/:id
 │       ├── scan.py                  # /scan/analyze, /scan/add-and-analyze, /scan/remove-bg, /scan/check-quality
 │       ├── preferences.py           # /user/preferences, /user/profile-stats, /user/bootstrap
-│       ├── outfits.py               # /outfits (legacy)
-│       └── tryon.py                 # /tryon/mix-and-match, /tryon/recommend (stubs — handled client-side)
+│       └── outfits.py               # /outfits (legacy)
 │
 └── src/
     ├── components/
@@ -291,8 +290,6 @@ All communication with the Python backend and Supabase.
 | `deleteCalendarEvent` | DELETE | `/calendar/:id` | Remove a calendar plan |
 | `uploadClothingImage` | — | Supabase Storage | Reads a local file URI, encodes to base64, uploads to `wardrobe-images` bucket |
 | `uploadCompositeImage` | — | Supabase Storage | Uploads a base64 composite image to `wardrobe-images/outfits/` |
-| `mixAndMatch` | POST | `/tryon/mix-and-match` | Virtual try-on stub (handled client-side) |
-| `recommendTryOn` | POST | `/tryon/recommend` | AI recommendations stub (handled client-side) |
 
 All requests include `x-user-id` and `Authorization: Bearer <token>` headers derived from the active Supabase session.
 
@@ -310,7 +307,6 @@ AsyncStorage helpers for lightweight device-local flags and caching:
 | Function | Key | Purpose |
 |---|---|---|
 | `hasSeenStylePrefs` / `markStylePrefsSeen` | `dressify_has_seen_style_prefs_<userId>` | Whether to show onboarding (per-user) |
-| `getBodyPhoto` / `saveBodyPhoto` / `clearBodyPhoto` | `dressify_body_photo_uri` | Cached body photo for try-on |
 | `hasOnboarded` / `markOnboarded` | `dressify_has_onboarded` | General onboarding completion |
 | `getCachedWardrobe` / `setCachedWardrobe` | `dressify_wardrobe_cache_<userId>` | Cached wardrobe data for instant display on app open |
 | `clearAllAppData` | all keys | Full reset (e.g. factory reset) |
@@ -515,7 +511,6 @@ Verify it's reachable from your phone by opening `http://<your-ip>:8000/docs` in
 | `calendar.py` | `/calendar` | POST `/schedule` (max 2 per day), GET `/calendar`, DELETE `/:id` |
 | `scan.py` | `/scan` | POST `/analyze`, `/add-and-analyze`, `/remove-bg`, `/remove-bg-from-url`, `/check-quality`, `/upload-and-analyze` |
 | `preferences.py` | `/user` | GET/POST `/preferences`, GET `/profile-stats`, GET `/bootstrap` |
-| `tryon.py` | `/tryon` | POST `/mix-and-match`, `/recommend` (stubs — handled client-side) |
 
 Interactive API docs available at `http://<your-ip>:8000/docs` while the server is running.
 

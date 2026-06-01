@@ -105,7 +105,7 @@ const sc = StyleSheet.create({
   previewTitle: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   previewSub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', textAlign: 'center', paddingHorizontal: 28 },
   btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, borderRadius: 100, paddingVertical: 17, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8, elevation: 5 },
-  btnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  btnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   tips: { backgroundColor: '#f9fafb', borderRadius: 14, padding: 16, marginTop: 20 },
   tipsTitle: { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827', marginBottom: 10 },
   tip: { fontSize: 12, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', marginBottom: 5 },
@@ -114,5 +114,5 @@ const sc = StyleSheet.create({
     gap: 10, borderRadius: 100, paddingVertical: 17,
     borderWidth: 1.5, borderColor: '#f8c0c8', backgroundColor: 'white',
   },
-  batchBtnTxt: { color: '#f8c0c8', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  batchBtnTxt: { color: '#f8c0c8', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 });

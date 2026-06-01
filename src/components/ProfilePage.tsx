@@ -77,19 +77,19 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const faqs = [
     {
       q: 'How do I add clothing items to my wardrobe?',
-      a: 'Tap the "+" button on the Home page, then choose to take a photo, upload from your gallery, or add manually. You can also select up to 20 photos at once for batch upload. Our AI automatically detects the category, colours, and name — you can review and edit before saving.',
+      a: 'Tap the "+" button on the Home page, then choose to take a photo, upload from your gallery, or add manually. You can also select up to 20 photos at once for batch upload. Our AI automatically detects the category, sub-category, occasion, and colours — you can review and edit before saving.',
     },
     {
       q: 'Why was my photo rejected?',
-      a: 'Dressify checks each photo for quality issues. Photos may be rejected if they contain a person, non-clothing objects (animals, furniture, etc.), multiple items in one frame, are too blurry or dark, or if the garment is cut off at the edges. Try photographing one item at a time, laid flat or on a hanger, against a plain background.',
+      a: 'Dressify checks each photo for quality issues. Photos may be rejected if they contain a person (including mirror selfies), non-clothing objects (food, electronics, animals, etc.), multiple items in one frame, are too blurry or dark, or if the garment is cut off at the edges. Try photographing one item at a time, laid flat or on a hanger, against a plain background.',
     },
     {
       q: 'How does outfit recommendation work?',
-      a: 'Dressify builds outfits from your real wardrobe by scoring combinations on colour harmony, formality matching, and your saved style preferences. Choose an occasion and colour filter for tailored results. Swipe right to favourite an outfit, or left to skip.',
+      a: 'Dressify builds outfits from your real wardrobe by scoring combinations on colour harmony, formality matching, style affinity, and your saved colour palette preferences. Choose an occasion, style, and colour palette filter for tailored results. Swipe right or tap the heart to favourite an outfit, or swipe left to skip.',
     },
     {
-      q: 'What are the occasion filters?',
-      a: 'Occasion filters apply smart garment rules: Formal and Festive exclude shorts, T-shirts, and casual items; Work excludes shorts, tank tops, and hoodies; Sports only shows activewear; and Party excludes joggers and hoodies. These ensure recommendations match the dress code.',
+      q: 'What is Mix & Match?',
+      a: 'Mix & Match is a drag-and-drop canvas where you can compose outfits yourself. Tap any item from your wardrobe to add it to the canvas — backgrounds are automatically removed. Drag items freely to arrange them. Save the outfit or schedule it directly to your calendar.',
     },
     {
       q: 'How do I save or favourite an outfit?',
@@ -97,11 +97,11 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     },
     {
       q: 'How do I plan outfits on the Calendar?',
-      a: 'Open the Calendar page from the bottom navigation. Tap any date, then choose an outfit from your saved Mix & Match or Favourites. The outfit appears as a dot on that date. You can also schedule directly from the Recommendations screen after liking an outfit.',
+      a: 'Open the Calendar page from the bottom navigation. Tap any date, then tap "Plan Outfit" to choose from your saved Mix & Match outfits or Favourites. You can schedule up to 2 outfits per day. Enable notifications in Profile to get a reminder at your chosen time.',
     },
     {
       q: 'How do I update my style preferences?',
-      a: 'Go to Profile > Preferences > Style Preferences. You can update your favourite styles (Casual, Bohemian, Minimalist, etc.) and colour palettes (Neutrals, Pastels, Jewel Tones, etc.) at any time. These personalise your outfit recommendations.',
+      a: 'Go to Profile > Preferences > Style Preferences. You can update your favourite styles (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) and colour palettes (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) at any time. These personalise your outfit recommendations.',
     },
     {
       q: 'Is my wardrobe data private?',
@@ -963,7 +963,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 20, paddingVertical: 8, borderRadius: 100,
     borderWidth: 1.5, borderColor: '#f8c0c8', marginTop: 4,
   },
-  editProfileTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#f8c0c8' },
+  editProfileTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#f8c0c8', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   statsRow: { flexDirection: 'row', gap: 12, marginBottom: 24 },
   statCard: {
     flex: 1, backgroundColor: 'white', borderRadius: 16, padding: 14,
@@ -1038,7 +1038,7 @@ const s = StyleSheet.create({
     height: 52, borderRadius: 100, flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', gap: 8,
   },
-  saveProfileBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  saveProfileBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   detailPieceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
   detailPieceImg: { width: 60, height: 60, borderRadius: 12, backgroundColor: '#f3f4f6' },
   detailPieceName: { fontSize: 14, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#374151' },
@@ -1072,7 +1072,7 @@ const s = StyleSheet.create({
     borderWidth: 1.5, borderColor: '#e5e7eb', backgroundColor: '#f9fafb',
   },
   categoryChipActive: { borderColor: '#f8c0c8', backgroundColor: '#fff5f8' },
-  categoryChipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280' },
+  categoryChipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#6b7280', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   categoryChipTxtActive: { color: '#f8c0c8' },
   feedbackInput: {
     borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 12,
@@ -1090,7 +1090,7 @@ const s = StyleSheet.create({
     marginTop: 8, paddingHorizontal: 40, paddingVertical: 14,
     borderRadius: 100, backgroundColor: '#f8c0c8',
   },
-  feedbackDoneTxt: { fontSize: 15, fontFamily: 'PlusJakartaSans_700Bold', color: 'white' },
+  feedbackDoneTxt: { fontSize: 15, fontFamily: 'PlusJakartaSans_700Bold', color: 'white', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   prefSectionLabel: { fontSize: 16, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151', marginBottom: 4 },
   prefSectionSub: { fontSize: 13, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', marginBottom: 14 },
   prefChipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -1101,7 +1101,7 @@ const s = StyleSheet.create({
   },
   prefChipActive: { backgroundColor: '#fff0f4', borderColor: '#f8c0c8' },
   prefChipEmoji: { fontSize: 16 },
-  prefChipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
+  prefChipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   prefChipTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: '#5c474a' },
   prefPaletteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   prefPaletteCard: {

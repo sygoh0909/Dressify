@@ -201,11 +201,9 @@ function DraggableItem({
         [null, { dx: ci.x, dy: ci.y }],
         { useNativeDriver: false },
       ),
-      onPanResponderRelease: (_, g) => {
+      onPanResponderRelease: () => {
         (ci.x as any).flattenOffset();
         (ci.y as any).flattenOffset();
-        ci.px += g.dx;
-        ci.py += g.dy;
       },
     }),
   ).current;
@@ -730,7 +728,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff0f4', borderRadius: 100, borderWidth: 1, borderColor: '#f8c0c8',
     paddingHorizontal: 10, paddingVertical: 5,
   },
-  suggestPillTxt: { fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a' },
+  suggestPillTxt: { fontSize: 11, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#c4929a', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   catBar: {
     backgroundColor: 'white', borderBottomWidth: 1, borderBottomColor: '#f3f4f6', paddingVertical: 10,
@@ -742,12 +740,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#f3f4f6', flexDirection: 'row', alignItems: 'center', gap: 4,
   },
   catPillActive: { backgroundColor: '#f8c0c8', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6, elevation: 4 },
-  catPillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center' },
-  catPillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white', textAlign: 'center' },
+  catPillTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
+  catPillTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: 'white', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   catDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#10B981' },
   catCount: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#e5e7eb', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   catCountActive: { backgroundColor: 'rgba(255,255,255,0.35)' },
-  catCountTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold', color: '#6b7280' },
+  catCountTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold', color: '#6b7280', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   catCountTxtActive: { color: 'white' },
 
   gridSection: { paddingHorizontal: 14, paddingTop: 14 },
@@ -763,7 +761,7 @@ const styles = StyleSheet.create({
   selOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(248,192,200,0.18)', alignItems: 'flex-end', justifyContent: 'flex-start', padding: 5 },
   selCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#f8c0c8', alignItems: 'center', justifyContent: 'center', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.5, shadowRadius: 4, elevation: 4 },
   selBadge: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#f8c0c8', paddingVertical: 4, alignItems: 'center' },
-  selBadgeTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold', color: 'white', letterSpacing: 1 },
+  selBadgeTxt: { fontSize: 10, fontFamily: 'PlusJakartaSans_700Bold', color: 'white', letterSpacing: 1, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   garmentFooter: { padding: 7 },
   garmentName: { fontSize: 10, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151' },
   garmentNameSel: { fontFamily: 'PlusJakartaSans_700Bold', color: '#f8c0c8' },
@@ -772,7 +770,7 @@ const styles = StyleSheet.create({
   emptyGridTitle: { fontSize: 18, fontFamily: 'PlusJakartaSans_700Bold', color: '#374151' },
   emptyGridSub: { fontSize: 14, fontFamily: 'PlusJakartaSans_400Regular', color: '#9ca3af', textAlign: 'center', lineHeight: 20 },
   addBtn: { paddingHorizontal: 24, paddingVertical: 13, borderRadius: 100, marginTop: 4, shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8, elevation: 5 },
-  addBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
+  addBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   bottomBar: {
     flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
@@ -780,9 +778,9 @@ const styles = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 10,
   },
   calBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 14, borderRadius: 100, borderWidth: 1.5, borderColor: '#a8d8ea' },
-  calBtnTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#a8d8ea' },
+  calBtnTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: '#a8d8ea', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   saveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 100, paddingVertical: 16, shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8, elevation: 5 },
-  saveBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15 },
+  saveBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: 'white', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 24, paddingBottom: 44 },
