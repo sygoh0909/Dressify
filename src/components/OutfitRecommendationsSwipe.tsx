@@ -865,7 +865,7 @@ export function OutfitRecommendationsSwipe({
         <ScrollView contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
           <View style={s.filterHero}>
             <Text style={s.filterTitle}>Personalise Your Suggestions</Text>
-            <Text style={s.filterSub}>{'Select filters or skip to surprise yourself ✨'}</Text>
+            <Text style={s.filterSub}>{'Select filters or skip to surprise yourself'}</Text>
           </View>
 
           <TouchableOpacity

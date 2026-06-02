@@ -453,6 +453,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
             </View>
           </TouchableOpacity>
 
+
           <View style={{ height: 100 }} />
         </ScrollView>
 
@@ -557,7 +558,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
               <View style={s.sheetHandle} />
               <View style={s.sheetHeaderRow}>
                 <Text style={s.sheetTitle}>
-                  {modal === 'outfits' ? '✨ Saved Outfits' : '❤️ Favourite Outfits'}
+                  {modal === 'outfits' ? 'Saved Outfits' : 'Favourite Outfits'}
                 </Text>
                 <TouchableOpacity onPress={() => setModal(null)} style={s.sheetClose} hitSlop={8}>
                   <X size={22} color="#374151" />

@@ -4,6 +4,7 @@ import { Session, User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import { supabase } from '../services/supabase';
+import { API_BASE_URL } from '../services/api';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -127,9 +128,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // ── Reset Password ──────────────────────────────────────────
   const resetPassword = async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim().toLowerCase(),
-    );
+    const trimmed = email.trim().toLowerCase();
+
+    // Check if email is associated with an account
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/check-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmed }),
+      });
+      const data = await res.json();
+      if (!data.exists) {
+        return { error: 'No account found with this email address' };
+      }
+    } catch {
+      return { error: 'Unable to verify email. Please try again.' };
+    }
+
+    // Email exists — send the reset link
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmed);
     return { error: error?.message ?? null };
   };
 

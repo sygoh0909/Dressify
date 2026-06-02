@@ -642,7 +642,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
           <Pressable style={styles.overlay} onPress={() => setShowSave(false)}>
             <Pressable style={styles.sheet} onPress={() => {}}>
               <View style={styles.handle} />
-              <Text style={styles.sheetTitle}>Save This Look ✨</Text>
+              <Text style={styles.sheetTitle}>Save This Look</Text>
               <Text style={styles.sheetSub}>Give your outfit a name</Text>
 
               <TextInput

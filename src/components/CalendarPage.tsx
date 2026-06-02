@@ -350,11 +350,11 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
                   <TouchableOpacity key={t} onPress={() => setTab(t)} style={{ flex: 1 }} activeOpacity={0.8}>
                     {tab === t ? (
                       <LinearGradient colors={t === 'saved' ? ['#a8d8ea', '#a8d8ea'] : ['#f8c0c8', '#f8c0c8']} style={s.tabActive}>
-                        <Text style={s.tabTxtActive}>{t === 'saved' ? '✨ Mix & Match' : '❤️ Favourites'}</Text>
+                        <Text style={s.tabTxtActive}>{t === 'saved' ? 'Mix & Match' : 'Favourites'}</Text>
                       </LinearGradient>
                     ) : (
                       <View style={s.tabInactive}>
-                        <Text style={s.tabTxtInactive}>{t === 'saved' ? '✨ Mix & Match' : '❤️ Favourites'}</Text>
+                        <Text style={s.tabTxtInactive}>{t === 'saved' ? 'Mix & Match' : 'Favourites'}</Text>
                       </View>
                     )}
                   </TouchableOpacity>

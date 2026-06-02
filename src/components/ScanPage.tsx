@@ -82,7 +82,7 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
           </TouchableOpacity>
 
           <View style={sc.tips}>
-            <Text style={sc.tipsTitle}>💡 Tips for Best Results</Text>
+            <Text style={sc.tipsTitle}>Tips for Best Results</Text>
             {['Use good lighting', 'Center the item in frame', 'Use a plain background', 'Select multiple photos for batch upload'].map(t => (
               <Text key={t} style={sc.tip}>• {t}</Text>
             ))}

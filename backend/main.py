@@ -1,11 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from routers import wardrobe, outfits, scan, calendar, preferences, saved_outfits
+from db import check_email_exists
 
 app = FastAPI(title="Dressify API")
 
@@ -27,3 +29,13 @@ app.include_router(saved_outfits.router,  prefix="/saved-outfits")
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+class EmailCheckRequest(BaseModel):
+    email: str
+
+
+@app.post("/auth/check-email")
+def check_email(body: EmailCheckRequest):
+    exists = check_email_exists(body.email)
+    return {"exists": exists}

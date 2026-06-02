@@ -199,6 +199,7 @@ function AppInner() {
     return () => sub.remove();
   }, []);
 
+
   // ── Style prefs completed ────────────────────────────────────
   const handlePrefsComplete = async () => {
     if (user) await markStylePrefsSeen(user.id);

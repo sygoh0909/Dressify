@@ -201,6 +201,15 @@ def get_user_preferences(user_id: str) -> dict:
     return {"styles": [], "colors": []}
 
 
+# ── Auth helpers ──────────────────────────────────────────────────────────────
+
+def check_email_exists(email: str) -> bool:
+    db = _db()
+    users = db.auth.admin.list_users()
+    target = email.strip().lower()
+    return any(u.email == target for u in users)
+
+
 # ── Profile stats ─────────────────────────────────────────────────────────────
 
 def get_profile_stats(user_id: str) -> dict:

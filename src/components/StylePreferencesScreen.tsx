@@ -169,7 +169,7 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
                 <ActivityIndicator color="white" />
               ) : (
                 <Text style={[s.ctaBtnTxt, !canContinue && { color: '#9ca3af' }]}>
-                  {step === 1 ? 'Continue →' : '✨ Start My Style Journey'}
+                  {step === 1 ? 'Continue →' : 'Start My Style Journey'}
                 </Text>
               )}
             </LinearGradient>

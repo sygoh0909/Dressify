@@ -351,7 +351,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
               </TouchableOpacity>
 
               <View style={[s.tipsBox, { marginTop: 16 }]}>
-                <Text style={s.tipsTitle}>💡 Tips</Text>
+                <Text style={s.tipsTitle}>Tips</Text>
                 <Text style={s.tip}>• Good lighting gives better results</Text>
                 <Text style={s.tip}>• Use a plain background</Text>
                 <Text style={s.tip}>• Centre the item in frame</Text>
