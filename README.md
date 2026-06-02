@@ -41,7 +41,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Colour extraction** | K-means++ clustering (k=6) on opaque garment pixels with HSV-aware colour matching; only reports colours with significant coverage (20%+) — minor accents are ignored; maps to 16 named colours using hue/saturation/value rules to avoid confusing similar-looking colours (e.g. red vs black, pink vs brown) |
 | **Pattern detection** | Detects Solid, Striped, Floral, Graphic, or Patterned via channel/row/col variance |
 | **Occasion detection** | CLIP-based occasion inference detects suitable occasions (Casual, Work, Formal, Party, Sports, Travel, Festive) from the garment's visual style, boosted by subcategory rules |
-| **Season inference** | Automatic season tagging based on detected colours |
+| **Style inference** | Automatic style tagging (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) based on sub-category and detected colours |
 | **Batch upload** | Select up to 20 photos at once; analysed with controlled concurrency (2 at a time) to prevent backend overload; 90-second timeout with exponential backoff retries; reviewed before saving |
 | **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits; bg-removed images cached across sessions |
 | **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference; when no filters are selected, user's saved preferences automatically boost matching items |
@@ -55,7 +55,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Profile** | Display name, avatar (camera roll photo synced to Supabase metadata), wardrobe stats, editable name/email/password |
 | **Style preferences (Profile)** | View and edit style types and colour palettes directly from Profile > Preferences without re-running onboarding |
 | **Help & Support** | In-app FAQ accordion with 8 common questions, plus a feedback form with category selection (General / Bug Report / Feature Request) |
-| **Authentication** | Email/password sign-up & login, Google OAuth, email confirmation deep links |
+| **Authentication** | Email/password sign-up & login, Google OAuth, forgot password with email verification, email confirmation deep links |
 | **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) — per-user via AsyncStorage |
 | **Bootstrap endpoint** | Single `/user/bootstrap` API call loads wardrobe items, saved outfits, and favourites at once for fast app startup |
 | **Offline-ready caching** | Wardrobe data cached in AsyncStorage for instant display; fresh data loaded in background |
@@ -67,7 +67,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 
 | Layer | Technology |
 |---|---|
-| **Framework** | React Native 0.81 via Expo SDK 54 |
+| **Framework** | React Native 0.81.5 via Expo SDK 54 |
 | **Language** | TypeScript |
 | **Navigation** | Custom stack router in `App.tsx` (no React Navigation) |
 | **Auth** | Supabase Auth — email/password + Google OAuth via `expo-auth-session` |
@@ -102,17 +102,18 @@ dressify-app/
 │   └── favicon.png                  # Web favicon
 │
 ├── backend/
-│   ├── main.py                      # FastAPI app entry point
+│   ├── main.py                      # FastAPI app entry point + /auth/check-email endpoint
 │   ├── auth.py                      # JWT / x-user-id authentication dependency
 │   ├── db.py                        # Supabase database layer (wardrobe, outfits, calendar, etc.)
 │   ├── schema.sql                   # SQL to create all tables in Supabase
+│   ├── .env.example                 # Template for backend environment variables
 │   └── routers/
 │       ├── wardrobe.py              # /wardrobe/items CRUD
 │       ├── saved_outfits.py         # /saved-outfits CRUD + /saved-outfits/favourites CRUD
 │       ├── calendar.py              # /calendar/schedule, GET /calendar, DELETE /calendar/:id
-│       ├── scan.py                  # /scan/analyze, /scan/add-and-analyze, /scan/remove-bg, /scan/check-quality
+│       ├── scan.py                  # /scan/analyze, /scan/add-and-analyze, /scan/remove-bg, /scan/remove-bg-from-url, /scan/check-quality, /scan/upload-and-analyze
 │       ├── preferences.py           # /user/preferences, /user/profile-stats, /user/bootstrap
-│       └── outfits.py               # /outfits (legacy)
+│       └── outfits.py               # /outfits/recommend (server-side outfit recommendation engine)
 │
 └── src/
     ├── components/
@@ -147,7 +148,7 @@ dressify-app/
 ## Screens
 
 ### WelcomeScreen
-The entry screen shown to unauthenticated users. Contains the Dressify logo card (shirt icon on a pink-to-blue gradient), a **Log In** button, a **Sign Up** button, and a Google sign-in circle. Both email flows open modal sheets with form validation. After successful login or sign-up, the root router checks whether the user has seen the style preferences screen.
+The entry screen shown to unauthenticated users. Contains the Dressify logo card (shirt icon on a pink-to-blue gradient), a **Log In** button, a **Sign Up** button, and a Google sign-in circle. Both email flows open modal sheets with form validation. The login modal includes a **Forgot Password** link that verifies the email exists before sending a Supabase password reset link. After successful login or sign-up, the root router checks whether the user has seen the style preferences screen.
 
 ### StylePreferencesScreen
 A two-step onboarding flow shown once per user after the first login.
@@ -335,6 +336,7 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
 **Supported methods:**
 - **Email + password** — `signUp(email, password, name)` creates a Supabase user with email confirmation. `signIn(email, password)` logs in directly.
 - **Google OAuth** — `signInWithGoogle()` uses `expo-auth-session` to generate a redirect URI compatible with both Expo Go (`exp://...`) and production builds (`dressify://`). Opens a browser session via `expo-web-browser`, then extracts `access_token` and `refresh_token` from the redirect URL fragment and calls `supabase.auth.setSession()`.
+- **Forgot password** — `resetPassword(email)` first verifies the email exists via the backend `/auth/check-email` endpoint, then sends a Supabase password reset link. If the email is not registered, a clear error is shown instead of silently sending nothing.
 - **Email confirmation deep links** — `App.tsx` listens for incoming URLs via `expo-linking`. When the URL contains `access_token` + `refresh_token` (e.g. from clicking an email confirmation link), the session is set and the user is routed to the app.
 
 **Session lifecycle in `App.tsx`:**
@@ -361,8 +363,8 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
   subCategory?: string     // one of SUB_CATEGORIES[category]
   image: string            // public URL in Supabase Storage
   colors?: string[]        // array of colour names from COLORS
-  seasons?: string[]
-  occasions?: string[]     // array from OUTFIT_OCCASIONS (Casual, Formal, Party, Date Night, Workout)
+  occasions?: string[]     // array from OCCASIONS (Casual, Work, Formal, Party, Sports, Travel, Festive)
+  styles?: string[]        // array of style tags (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty)
   notes?: string
   createdAt?: string
 }
@@ -423,7 +425,7 @@ All wardrobe-domain constants live in `src/constants/wardrobe.ts`.
 - Jumpsuits: Overalls, Romper, Jumpsuit, Playsuit
 - Outerwear: Jacket, Coat, Blazer, Vest, Parka, Trench
 
-**Colours** (16): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender, Teal, Cream — detected via HSV-aware matching with hue/saturation/value rules
+**Colours** (14): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender — detected via HSV-aware matching with hue/saturation/value rules
 
 **Occasions** (7): Casual, Work, Formal, Party, Sports, Travel, Festive — used consistently across detection, item tagging, and recommendation filters
 
@@ -510,6 +512,7 @@ Verify it's reachable from your phone by opening `http://<your-ip>:8000/docs` in
 | `saved_outfits.py` | `/saved-outfits` | CRUD for saved outfits + `/favourites` CRUD |
 | `calendar.py` | `/calendar` | POST `/schedule` (max 2 per day), GET `/calendar`, DELETE `/:id` |
 | `scan.py` | `/scan` | POST `/analyze`, `/add-and-analyze`, `/remove-bg`, `/remove-bg-from-url`, `/check-quality`, `/upload-and-analyze` |
+| `main.py` | `/auth` | POST `/check-email` — verify if an email is registered (used by forgot password) |
 | `preferences.py` | `/user` | GET/POST `/preferences`, GET `/profile-stats`, GET `/bootstrap` |
 
 Interactive API docs available at `http://<your-ip>:8000/docs` while the server is running.
