@@ -862,7 +862,7 @@ export function OutfitRecommendationsSwipe({
           <View style={{ width: 40 }} />
         </View>
 
-        <ScrollView contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
           <View style={s.filterHero}>
             <Text style={s.filterTitle}>Personalise Your Suggestions</Text>
             <Text style={s.filterSub}>{'Select filters or skip to surprise yourself'}</Text>
@@ -1054,7 +1054,7 @@ export function OutfitRecommendationsSwipe({
           <View style={{ width: 40 }} />
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 80 }} showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 24, paddingBottom: 80 }} showsVerticalScrollIndicator={false}>
           <View style={{ alignItems: 'center', marginBottom: 24 }}>
             <Text style={s.finishedTitle}>{`That's all ${queue.length} look${queue.length !== 1 ? 's' : ''}!`}</Text>
             <Text style={s.finishedSub}>
@@ -1130,51 +1130,53 @@ export function OutfitRecommendationsSwipe({
           </TouchableOpacity>
         </View>
 
-        <View style={s.dotRow}>
-          {queue.map((_, i) => (
-            <View key={i} style={[s.dot, i === currentIdx && s.dotActive, i < currentIdx && s.dotDone]} />
-          ))}
-        </View>
+        <View style={{ flex: 1 }}>
+          <View style={s.dotRow}>
+            {queue.map((_, i) => (
+              <View key={i} style={[s.dot, i === currentIdx && s.dotActive, i < currentIdx && s.dotDone]} />
+            ))}
+          </View>
 
-        <View style={s.cardArea}>
-          {currentOutfit && (
-            <Animated.View
-              style={[s.cardWrap, { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate }] }]}
-              {...panResponder.panHandlers}
-            >
-              <Animated.View style={[s.stamp, s.likeStamp, { opacity: likeOpacity }]}>
-                <Text style={s.stampTxt}>LOVE IT</Text>
+          <View style={s.cardArea}>
+            {currentOutfit && (
+              <Animated.View
+                style={[s.cardWrap, { transform: [{ translateX: pan.x }, { translateY: pan.y }, { rotate }] }]}
+                {...panResponder.panHandlers}
+              >
+                <Animated.View style={[s.stamp, s.likeStamp, { opacity: likeOpacity }]}>
+                  <Text style={s.stampTxt}>LOVE IT</Text>
+                </Animated.View>
+                <Animated.View style={[s.stamp, s.nopeStamp, { opacity: nopeOpacity }]}>
+                  <Text style={s.stampTxt}>SKIP</Text>
+                </Animated.View>
+                <OutfitCard outfit={currentOutfit} />
               </Animated.View>
-              <Animated.View style={[s.stamp, s.nopeStamp, { opacity: nopeOpacity }]}>
-                <Text style={s.stampTxt}>SKIP</Text>
-              </Animated.View>
-              <OutfitCard outfit={currentOutfit} />
-            </Animated.View>
+            )}
+          </View>
+
+          {currentIdx === 0 && (
+            <Text style={s.swipeHint}>{'← Swipe to skip  ·  Swipe to love →'}</Text>
           )}
-        </View>
 
-        {currentIdx === 0 && (
-          <Text style={s.swipeHint}>{'← Swipe to skip  ·  Swipe to love →'}</Text>
-        )}
+          <View style={s.swipeBtns}>
+            <TouchableOpacity onPress={() => doAdvance('left')} style={s.nopeBtn} activeOpacity={0.8}>
+              <XIcon size={28} color="#f87171" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => doAdvance('right')} style={s.likeBtn} activeOpacity={0.8}>
+              <Heart size={28} color="#f8c0c8" fill="#f8c0c8" />
+            </TouchableOpacity>
+          </View>
 
-        <View style={s.swipeBtns}>
-          <TouchableOpacity onPress={() => doAdvance('left')} style={s.nopeBtn} activeOpacity={0.8}>
-            <XIcon size={28} color="#f87171" />
+          <TouchableOpacity onPress={() => openDatePicker(currentOutfit)} style={s.saveCalRow} activeOpacity={0.75}>
+            <Calendar size={16} color="#a8d8ea" />
+            <Text style={s.saveCalTxt}>Save to Calendar</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => doAdvance('right')} style={s.likeBtn} activeOpacity={0.8}>
-            <Heart size={28} color="#f8c0c8" fill="#f8c0c8" />
-          </TouchableOpacity>
+
+          <Text style={s.counterTxt}>
+            {currentIdx + 1} of {queue.length}
+            {queue.length - currentIdx - 1 > 0 ? ` · ${queue.length - currentIdx - 1} remaining` : ''}
+          </Text>
         </View>
-
-        <TouchableOpacity onPress={() => openDatePicker(currentOutfit)} style={s.saveCalRow} activeOpacity={0.75}>
-          <Calendar size={16} color="#a8d8ea" />
-          <Text style={s.saveCalTxt}>Save to Calendar</Text>
-        </TouchableOpacity>
-
-        <Text style={s.counterTxt}>
-          {currentIdx + 1} of {queue.length}
-          {queue.length - currentIdx - 1 > 0 ? ` · ${queue.length - currentIdx - 1} remaining` : ''}
-        </Text>
 
         <BottomNavigation currentPage="outfits" onNavigate={onNavigate} />
 
