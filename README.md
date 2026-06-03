@@ -2,6 +2,8 @@
 
 A React Native mobile app for managing your wardrobe, building outfits, and planning what to wear. Built with Expo and backed by a Python FastAPI server and Supabase.
 
+> For a detailed page-by-page walkthrough (both technical and non-technical), see [`SYSTEM_EXPLANATION.md`](./SYSTEM_EXPLANATION.md).
+
 ---
 
 ## Table of Contents
@@ -95,6 +97,7 @@ dressify-app/
 ├── index.ts                         # Entry point (registerRootComponent)
 ├── metro.config.js                  # Metro config — disables ESM for @supabase packages
 ├── app.json                         # Expo config — bundle ID, scheme, permissions, icons
+├── SYSTEM_EXPLANATION.md            # Detailed page-by-page system walkthrough (technical + non-technical)
 ├── assets/
 │   ├── icon.png                     # App icon — shirt silhouette on pink-blue gradient card
 │   ├── adaptive-icon.png            # Android adaptive icon
@@ -227,7 +230,7 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 - **Style filter** (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) — boosts items matching the style's subtype affinity
 - **Colour palette filter** (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) — filters items by colour family; if no match, similar colours are suggested
 
-**Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites via Supabase); swipe left or tap X to skip. Up to 8 outfits are generated per session.
+**Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites via Supabase); swipe left or tap X to skip. Up to 5 outfits are generated per session.
 
 **Finished phase** — summary of liked outfits with calendar scheduling shortcut. Two action buttons:
 - **Get New Suggestions** — regenerates with the same filters
@@ -425,7 +428,7 @@ All wardrobe-domain constants live in `src/constants/wardrobe.ts`.
 - Jumpsuits: Overalls, Romper, Jumpsuit, Playsuit
 - Outerwear: Jacket, Coat, Blazer, Vest, Parka, Trench
 
-**Colours** (14): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender — detected via HSV-aware matching with hue/saturation/value rules
+**Colours** (16): Black, White, Gray, Beige, Brown, Pink, Red, Orange, Yellow, Green, Blue, Navy, Purple, Lavender, Teal, Cream — detected via HSV-aware matching with hue/saturation/value rules (frontend displays 14; backend can detect all 16)
 
 **Occasions** (7): Casual, Work, Formal, Party, Sports, Travel, Festive — used consistently across detection, item tagging, and recommendation filters
 
