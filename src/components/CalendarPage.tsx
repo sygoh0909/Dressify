@@ -192,9 +192,9 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
           <Text style={s.headerTitle}>Outfit Calendar</Text>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false}>

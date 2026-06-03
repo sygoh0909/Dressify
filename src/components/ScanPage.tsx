@@ -47,10 +47,10 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={sc.header}>
           <TouchableOpacity onPress={() => onNavigate('home')} style={sc.backBtn} hitSlop={8}>
-            <ArrowLeft size={24} color="#374151" />
+            <ArrowLeft size={20} color="#374151" />
           </TouchableOpacity>
           <Text style={sc.headerTitle}>Scan Item</Text>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
         </View>
 
         <View style={sc.body}>
@@ -98,7 +98,7 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
 const sc = StyleSheet.create({
   root: { flex: 1 },
   header: { backgroundColor: 'white', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2 },
-  backBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
+  backBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   body: { flex: 1, padding: 24, paddingBottom: 100 },
   preview: { aspectRatio: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 12, borderWidth: 2, borderColor: 'rgba(248,192,200,0.25)', borderStyle: 'dashed' },

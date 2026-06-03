@@ -18,7 +18,7 @@ const NAV = [
 export function BottomNavigation({ currentPage, onNavigate }: BottomNavigationProps) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
       {NAV.map(({ id, label, Icon }) => {
         const active = currentPage === id;
         return (
@@ -39,8 +39,8 @@ const s = StyleSheet.create({
     backgroundColor: 'white',
     borderTopWidth: 1,
     borderTopColor: '#f3f4f6',
-    paddingTop: 10,
-    paddingBottom: 8,
+    paddingTop: 16,
+    paddingBottom: 16,
     paddingHorizontal: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -3 },

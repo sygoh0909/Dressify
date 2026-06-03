@@ -470,7 +470,8 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   header: {
     backgroundColor: 'white', paddingHorizontal: 16, paddingVertical: 16,
-    alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
+    alignItems: 'center', justifyContent: 'center', minHeight: 68,
+    borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
   },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },

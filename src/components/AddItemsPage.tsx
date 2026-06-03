@@ -407,7 +407,7 @@ function BatchReviewScreen({
         {/* Header */}
         <View style={s.header}>
           <TouchableOpacity onPress={onDone} style={s.backBtn} hitSlop={8}>
-            <ArrowLeft size={24} color="#374151" />
+            <ArrowLeft size={20} color="#374151" />
           </TouchableOpacity>
           <View style={{ alignItems: 'center' }}>
             <Text style={s.headerTitle}>Batch Upload</Text>
@@ -416,7 +416,7 @@ function BatchReviewScreen({
               {analyzingCount > 0 ? ` · ${analyzingCount} analysing…` : ''}
             </Text>
           </View>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
         </View>
 
         {/* Summary banner */}
@@ -738,14 +738,14 @@ function SingleAddPage({
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
           <TouchableOpacity onPress={() => onNavigate('home')} style={s.backBtn} hitSlop={8}>
-            <ArrowLeft size={24} color="#374151" />
+            <ArrowLeft size={20} color="#374151" />
           </TouchableOpacity>
           <Text style={s.headerTitle}>{isEdit ? 'Edit Item' : 'Add Item'}</Text>
           {isEdit && deleteClothingItem ? (
             <TouchableOpacity onPress={handleDelete} style={[s.backBtn, { backgroundColor: '#fee2e2' }]} hitSlop={8}>
               <Trash2 size={20} color="#ef4444" />
             </TouchableOpacity>
-          ) : <View style={{ width: 40 }} />}
+          ) : <View style={{ width: 36, height: 36 }} />}
         </View>
 
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -1063,7 +1063,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
   },
-  backBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
+  backBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
   scroll: { padding: 20, gap: 24 },
   imgPreview: { aspectRatio: 3 / 4, borderRadius: 20, overflow: 'hidden', backgroundColor: '#f9fafb' },

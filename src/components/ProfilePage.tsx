@@ -323,10 +323,10 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
 
         {/* Header */}
         <View style={s.header}>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
           <Text style={s.headerTitle}>Profile</Text>
           <TouchableOpacity style={s.iconBtn} hitSlop={8}>
-            <Settings size={22} color="#374151" />
+            <Settings size={20} color="#374151" />
           </TouchableOpacity>
         </View>
 
@@ -939,7 +939,7 @@ const s = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
   },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
-  iconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f3f4f6' },
+  iconBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center' },
   scroll: { paddingHorizontal: 16, paddingTop: 20 },
   avatarSection: { alignItems: 'center', marginBottom: 24, gap: 8 },
   avatarWrap: {

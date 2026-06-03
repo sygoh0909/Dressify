@@ -412,7 +412,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
 
         {/* Header */}
         <View style={styles.header}>
-          <View style={{ width: 36 }} />
+          <View style={{ width: 36, height: 36 }} />
           <Text style={styles.headerTitle}>Mix & Match</Text>
           {count > 0 ? (
             <TouchableOpacity
@@ -427,7 +427,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
               <X size={17} color="#6b7280" />
             </TouchableOpacity>
           ) : (
-            <View style={{ width: 36 }} />
+            <View style={{ width: 36, height: 36 }} />
           )}
         </View>
 
@@ -773,7 +773,7 @@ const styles = StyleSheet.create({
   addBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 
   bottomBar: {
-    flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
+    flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingVertical: 16,
     backgroundColor: 'white', borderTopWidth: 1, borderTopColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 10,
   },

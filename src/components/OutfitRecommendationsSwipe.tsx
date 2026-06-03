@@ -857,9 +857,9 @@ export function OutfitRecommendationsSwipe({
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
           <Text style={s.headerTitle}>Outfit Recs</Text>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
         </View>
 
         <ScrollView style={{ flex: 1 }} contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
@@ -1049,9 +1049,9 @@ export function OutfitRecommendationsSwipe({
       <LinearGradient colors={['#fff5f8', '#ffffff']} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <View style={s.header}>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
           <Text style={s.headerTitle}>Outfit Recs</Text>
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36, height: 36 }} />
         </View>
 
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 24, paddingBottom: 80 }} showsVerticalScrollIndicator={false}>
@@ -1201,7 +1201,7 @@ const s = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 3,
   },
   headerTitle: { fontSize: 20, fontFamily: 'PlusJakartaSans_700Bold', color: '#111827' },
-  iconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#f9f1f3' },
+  iconBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#f9f1f3', alignItems: 'center', justifyContent: 'center' },
 
   dotRow: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 12 },
   dot:       { width: 7, height: 7, borderRadius: 4, backgroundColor: '#e5e7eb' },
