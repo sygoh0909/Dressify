@@ -67,6 +67,30 @@ export async function clearCachedWardrobe(userId: string): Promise<void> {
   } catch {}
 }
 
+// ── Outfit discard history (per-user) ─────────────────────────
+// Stores a map of sorted itemId combos → discard count.
+// Used to gently penalize repeatedly rejected outfit combos.
+const discardKey = (userId: string) => `dressify_outfit_discards_${userId}`;
+
+export type DiscardMap = Record<string, number>;
+
+export async function getDiscardHistory(userId: string): Promise<DiscardMap> {
+  try {
+    const raw = await AsyncStorage.getItem(discardKey(userId));
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch { return {}; }
+}
+
+export async function recordDiscard(userId: string, itemIds: string[]): Promise<void> {
+  try {
+    const map = await getDiscardHistory(userId);
+    const key = [...itemIds].sort().join(',');
+    map[key] = (map[key] ?? 0) + 1;
+    await AsyncStorage.setItem(discardKey(userId), JSON.stringify(map));
+  } catch {}
+}
+
 // Clear all app data (call on logout if you want a full reset)
 export async function clearAllAppData(): Promise<void> {
   try {

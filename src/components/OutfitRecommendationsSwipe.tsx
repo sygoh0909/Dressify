@@ -13,6 +13,8 @@ import { BottomNavigation } from './BottomNavigation';
 import { addFavourite, getFavourites, getCalendarEvents, getUserPreferences } from '../services/api';
 import type { UserPreferences } from '../services/api';
 import { OUTFIT_OCCASIONS, COLORS } from '../constants/wardrobe';
+import { getDiscardHistory, recordDiscard, type DiscardMap } from '../services/storage';
+import { useAuth } from '../context/AuthContext';
 import type { ClothingItem } from '../../App';
 
 const { width, height: screenHeight } = Dimensions.get('window');
@@ -248,6 +250,7 @@ function buildOutfits(
   userPrefs: UserPreferences = { styles: [], colors: [] },
   selStyles: string[] = [],
   maxOutfits = MAX_OUTFITS,
+  discardHistory: DiscardMap = {},
 ): BuildResult {
   // ── Occasion filter: just check tags ──
   let pool = items;
@@ -366,6 +369,14 @@ function buildOutfits(
     // Variety bonus — prefer different subtypes
     const subtypes = new Set(pieces.map(p => p.subCategory).filter(Boolean));
     score += subtypes.size * 2;
+
+    // Discard penalty — gently reduce score for previously rejected combos
+    // Each discard subtracts 5 points, capped at -20 so it never fully blocks
+    const comboKey = pieces.map(p => p.id).sort().join(',');
+    const discardCount = discardHistory[comboKey] ?? 0;
+    if (discardCount > 0) {
+      score -= Math.min(discardCount * 5, 20);
+    }
 
     return score;
   };
@@ -685,6 +696,16 @@ export function OutfitRecommendationsSwipe({
   const savedFavItemSets = useRef<string[][]>([]);
   const savedCalEvents = useRef<{ date: string; itemIds: string[] }[]>([]);
 
+  // Discard history for gentle score penalty
+  const { user } = useAuth();
+  const [discardMap, setDiscardMap] = useState<DiscardMap>({});
+
+  useEffect(() => {
+    if (user?.id) {
+      getDiscardHistory(user.id).then(setDiscardMap).catch(() => {});
+    }
+  }, [user?.id]);
+
   useEffect(() => {
     getFavourites().then(favs => {
       savedFavItemSets.current = favs.map(f => [...(f.itemIds ?? [])].sort());
@@ -742,6 +763,10 @@ export function OutfitRecommendationsSwipe({
           })
           .catch(() => {});
       }
+    } else if (user?.id) {
+      recordDiscard(user.id, outfit.itemIds);
+      const key = [...outfit.itemIds].sort().join(',');
+      setDiscardMap(prev => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
     }
     const toX = dir === 'right' ? width + 100 : -width - 100;
     Animated.timing(pan, { toValue: { x: toX, y: 0 }, duration: 200, useNativeDriver: false }).start(() => {
@@ -797,7 +822,7 @@ export function OutfitRecommendationsSwipe({
       colors: userPrefs.colors,
     };
     // selColors now contains individual color names directly
-    const result = buildOutfits(clothingItems, selOccasions, selColors, effectivePrefs, combinedStyles);
+    const result = buildOutfits(clothingItems, selOccasions, selColors, effectivePrefs, combinedStyles, MAX_OUTFITS, discardMap);
     if (result.noColorMatch) {
       setFilterWarning({ type: 'color', suggested: result.suggestedColors });
       return;
@@ -937,7 +962,7 @@ export function OutfitRecommendationsSwipe({
                 onPress={() => {
                   setFilterWarning(null);
                   const combinedStyles = [...new Set([...userPrefs.styles, ...selExtraStyles])];
-                  const result = buildOutfits(clothingItems, selOccasions, [], userPrefs, combinedStyles);
+                  const result = buildOutfits(clothingItems, selOccasions, [], userPrefs, combinedStyles, MAX_OUTFITS, discardMap);
                   const occasion = selOccasions[0] ?? 'Casual';
                   const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
                   startQueue(result.outfits.map((pieces, i) => ({
@@ -1021,7 +1046,7 @@ export function OutfitRecommendationsSwipe({
               <TouchableOpacity onPress={() => {
                 setSelOccasions([]); setSelColors([]); setSelExtraStyles([]);
                 setLoadError(null); setFilterWarning(null);
-                const result = buildOutfits(clothingItems, [], [], userPrefs, []);
+                const result = buildOutfits(clothingItems, [], [], userPrefs, [], MAX_OUTFITS, discardMap);
                 if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
                 const namePool = OCCASION_NAMES['Casual'] ?? DEFAULT_NAMES;
                 startQueue(result.outfits.map((pieces, i) => ({

@@ -1408,7 +1408,7 @@ def _clip_compare_dress_vs_romper(image_bytes: bytes) -> str:
 
 
 def _clip_compare_tank_vs_vest_vs_blouse(image_bytes: bytes) -> str:
-    """Focused 3-way CLIP: tank top, vest, or blouse/shirt?"""
+    """Focused 4-way CLIP: tank top, vest, blouse, or t-shirt?"""
     from PIL import Image
     import numpy as np
 
@@ -1428,7 +1428,8 @@ def _clip_compare_tank_vs_vest_vs_blouse(image_bytes: bytes) -> str:
     prompts = [
         "a sleeveless tank top or camisole with thin spaghetti straps, a stretchy knit fabric pulled over the head",
         "a sleeveless V-neck knit vest or waistcoat with no sleeves and no collar, a pullover vest with argyle or diamond pattern",
-        "a cropped blouse or shirt with short sleeves and a collar, a structured woven top with buttons",
+        "a feminine blouse with delicate sheer or silky fabric, ruffles, lace trim, or decorative details, a structured woven top with buttons",
+        "a plain cotton t-shirt with a round crew neck and short sleeves, casual jersey knit fabric with no collar or buttons",
     ]
 
     inputs = processor(text=prompts, images=img_rgb, return_tensors="pt", padding=True)
@@ -1440,10 +1441,10 @@ def _clip_compare_tank_vs_vest_vs_blouse(image_bytes: bytes) -> str:
 
     exp = np.exp(logits - logits.max())
     probs = exp / exp.sum()
-    print(f"[DEBUG] tank_vs_vest_vs_blouse CLIP: tank_top={probs[0]:.3f}, vest={probs[1]:.3f}, blouse={probs[2]:.3f}")
+    print(f"[DEBUG] tank_vs_vest_vs_blouse CLIP: tank_top={probs[0]:.3f}, vest={probs[1]:.3f}, blouse={probs[2]:.3f}, tshirt={probs[3]:.3f}")
 
     best = int(np.argmax(probs))
-    return ["tank_top", "vest", "blouse"][best]
+    return ["tank_top", "vest", "blouse", "tshirt"][best]
 
 
 def _clip_compare_hoodie_vs_jacket(original_bytes: bytes) -> str:
@@ -1607,6 +1608,10 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                 blouse_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if sub == "Blouse"]
                 if blouse_indices:
                     _, category, sub_category = _CLIP_LABELS[blouse_indices[0]]
+            elif vest_blouse_result == "tshirt":
+                tshirt_indices = [i for i, (_, cat, sub) in enumerate(_CLIP_LABELS) if sub == "T-Shirt"]
+                if tshirt_indices:
+                    _, category, sub_category = _CLIP_LABELS[tshirt_indices[0]]
 
     # Reverse correction: if CLIP says Bottoms/Skirt but the garment has thin
     # straps at top expanding into a body, it's a strappy one-piece (tank top or dress).
