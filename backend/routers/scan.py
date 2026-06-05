@@ -163,11 +163,13 @@ def _check_image_content(image_bytes: bytes) -> tuple[str, str]:
 def _check_for_multiple_items(processed_bytes: bytes) -> tuple[bool, str]:
     """
     After bg removal, check whether the foreground contains more than one
-    disconnected clothing item by finding gaps in the vertical alpha profile.
+    disconnected clothing item.
 
-    Works on a downsampled image (128px wide) for speed. Looks for a clear
-    horizontal gap (band of transparent rows) that splits the garment into
-    two distinct vertical regions — typical when tops + bottoms are both present.
+    Uses two strategies:
+    1. Horizontal gap detection — finds bands of transparent rows splitting
+       garments vertically (top + bottom stacked).
+    2. Connected component analysis — finds physically separate blobs even
+       when items are side-by-side or have only a small gap.
     """
     from PIL import Image
     import numpy as np
@@ -175,7 +177,6 @@ def _check_for_multiple_items(processed_bytes: bytes) -> tuple[bool, str]:
     _bilinear = getattr(getattr(Image, "Resampling", None), "BILINEAR", None) or Image.BILINEAR
     try:
         img = Image.open(io.BytesIO(processed_bytes)).convert("RGBA")
-        # Downsample for speed
         target_w = 128
         scale = target_w / max(img.width, 1)
         if scale < 1.0:
@@ -193,15 +194,19 @@ def _check_for_multiple_items(processed_bytes: bytes) -> tuple[bool, str]:
     if coverage < 0.05:
         return False, ""
 
-    # Row density: fraction of opaque pixels per row
-    row_density = opaque.sum(axis=1) / w  # shape (h,)
+    _MULTI_MSG = (
+        "This photo appears to contain more than one clothing item. "
+        "Please upload one item per photo (e.g. tops and bottoms separately)."
+    )
 
-    # Find rows that are nearly empty (< 5% opaque) — these are potential gaps
-    gap_rows = row_density < 0.05
+    # --- Strategy 1: horizontal gap detection (row density) ---
+    row_density = opaque.sum(axis=1) / w
 
-    # Find contiguous opaque regions (blobs) separated by gap bands
+    # A gap row has < 3% opaque pixels (lowered from 5% for better sensitivity)
+    gap_rows = row_density < 0.03
+
     in_blob = False
-    blobs: list[int] = []  # heights of each blob in rows
+    blobs: list[int] = []
     current_blob = 0
 
     for row_is_gap in gap_rows:
@@ -217,14 +222,84 @@ def _check_for_multiple_items(processed_bytes: bytes) -> tuple[bool, str]:
     if in_blob and current_blob > 0:
         blobs.append(current_blob)
 
-    # Count blobs that are each at least 15% of the image height
-    significant = [b for b in blobs if b >= h * 0.15]
+    # Each significant blob must be at least 10% of image height
+    significant = [b for b in blobs if b >= h * 0.10]
 
     if len(significant) >= 2:
-        return True, (
-            "This photo appears to contain more than one clothing item. "
-            "Please upload one item per photo (e.g. tops and bottoms separately)."
-        )
+        return True, _MULTI_MSG
+
+    # --- Strategy 2: connected component analysis ---
+    try:
+        from scipy import ndimage
+    except ImportError:
+        return False, ""
+
+    # Dilate slightly to merge pixels within a single garment (closes small
+    # holes like button gaps) but not enough to bridge two separate items.
+    struct = ndimage.generate_binary_structure(2, 2)
+    dilated = ndimage.binary_dilation(opaque, structure=struct, iterations=3)
+
+    labeled, num_features = ndimage.label(dilated)
+    if num_features < 2:
+        return False, ""
+
+    # Count components that are each at least 8% of total opaque area
+    opaque_total = opaque.sum()
+    min_component_pixels = opaque_total * 0.08
+    significant_components = 0
+    for comp_id in range(1, num_features + 1):
+        comp_size = (labeled == comp_id).sum()
+        if comp_size >= min_component_pixels:
+            significant_components += 1
+
+    if significant_components >= 2:
+        return True, _MULTI_MSG
+
+    # --- Strategy 3: width constriction (waist pinch) detection ---
+    # When a top and bottom are stacked and touching, the row width profile
+    # shows a sharp pinch where they meet. A single garment (including a real
+    # jumpsuit) has a much smoother width profile.
+    row_widths = np.zeros(h, dtype=np.int32)
+    for y in range(h):
+        cols = np.where(opaque[y])[0]
+        if len(cols) > 0:
+            row_widths[y] = cols[-1] - cols[0] + 1
+
+    # Only analyze rows that have content
+    content_rows = np.where(row_widths > 0)[0]
+    if len(content_rows) < 10:
+        return False, ""
+
+    # Look at the middle 60% of the garment vertically (skip top/bottom edges)
+    start_idx = int(len(content_rows) * 0.20)
+    end_idx = int(len(content_rows) * 0.80)
+    middle_rows = content_rows[start_idx:end_idx]
+
+    if len(middle_rows) < 5:
+        return False, ""
+
+    middle_widths = row_widths[middle_rows]
+    max_width = middle_widths.max()
+
+    if max_width == 0:
+        return False, ""
+
+    # Find the minimum width in the middle zone relative to max
+    min_width = middle_widths.min()
+    constriction_ratio = min_width / max_width
+
+    # A severe constriction (width drops below 30% of max) in the middle
+    # strongly suggests two separate items touching at a narrow point.
+    # Real jumpsuits maintain at least 40-50% width at the waist.
+    if constriction_ratio < 0.30:
+        # Verify: the regions above and below the pinch are both substantial
+        min_row_idx = middle_rows[np.argmin(middle_widths)]
+        above = row_widths[:min_row_idx]
+        below = row_widths[min_row_idx + 1:]
+        above_substantial = np.sum(above > max_width * 0.4) >= h * 0.10
+        below_substantial = np.sum(below > max_width * 0.4) >= h * 0.10
+        if above_substantial and below_substantial:
+            return True, _MULTI_MSG
 
     return False, ""
 
@@ -1485,6 +1560,196 @@ def _clip_compare_hoodie_vs_jacket(original_bytes: bytes) -> str:
     return "Hoodie" if hoodie_score > jacket_score else "Jacket"
 
 
+def _clip_detect_multiple_items(image_bytes: bytes) -> bool:
+    """
+    Detect multiple items by looking at the ORIGINAL image (before bg removal)
+    for a horizontal band where garment coverage drops sharply in the centre.
+    Uses per-row "dark pixel fraction" — garment rows have many dark pixels,
+    gap rows (background showing) have few.
+    """
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        target_w = 200
+        scale = target_w / max(img.width, 1)
+        if scale < 1.0:
+            img = img.resize((target_w, int(img.height * scale)), Image.LANCZOS)
+        arr = np.array(img).astype(np.float32)
+    except Exception:
+        return False
+
+    h, w, _ = arr.shape
+    if h < 50:
+        return False
+
+    brightness = arr.mean(axis=2)
+
+    # Sample 4 corner patches to estimate background brightness
+    patch = max(5, h // 10)
+    corners = np.concatenate([
+        brightness[:patch, :patch].ravel(),
+        brightness[:patch, -patch:].ravel(),
+        brightness[-patch:, :patch].ravel(),
+        brightness[-patch:, -patch:].ravel(),
+    ])
+    bg_brightness = float(np.median(corners))
+
+    # A "dark" pixel is one significantly darker than the background
+    # (i.e., it's part of a garment)
+    dark_thresh = bg_brightness * 0.55
+    is_dark = brightness < dark_thresh
+
+    # Per-row: fraction of dark pixels in the centre 60% of the image
+    col_start = int(w * 0.20)
+    col_end = int(w * 0.80)
+    centre_dark = is_dark[:, col_start:col_end]
+    centre_w = col_end - col_start
+    row_dark_frac = centre_dark.sum(axis=1) / centre_w
+
+    # Find vertical extent of garment: rows where >30% of centre is dark
+    garment_rows = row_dark_frac > 0.30
+    if not garment_rows.any():
+        return False
+
+    first_garment = int(np.argmax(garment_rows))
+    last_garment = int(h - 1 - np.argmax(garment_rows[::-1]))
+    garment_height = last_garment - first_garment
+    if garment_height < 30:
+        return False
+
+    # Search the middle 50% of the garment (25%-75%) for gap rows
+    search_start = first_garment + int(garment_height * 0.25)
+    search_end = first_garment + int(garment_height * 0.75)
+    search_frac = row_dark_frac[search_start:search_end]
+
+    if len(search_frac) < 5:
+        return False
+
+    # Strategy A: absolute gap — rows with <15% dark pixels
+    is_gap_row = search_frac < 0.15
+    gap_runs = []
+    current_run = 0
+    for is_gap in is_gap_row:
+        if is_gap:
+            current_run += 1
+        else:
+            if current_run > 0:
+                gap_runs.append(current_run)
+                current_run = 0
+    if current_run > 0:
+        gap_runs.append(current_run)
+
+    significant_gaps = [g for g in gap_runs if g >= 2]
+
+    print(f"[DEBUG] Original-image gap check: bg_bright={bg_brightness:.0f}, "
+          f"dark_thresh={dark_thresh:.0f}, garment_h={garment_height}, "
+          f"gap_runs={gap_runs}, significant={significant_gaps}")
+
+    if significant_gaps:
+        return True
+
+    # Strategy B: relative constriction — even if items overlap in the centre,
+    # look for rows where dark coverage drops significantly vs surrounding rows.
+    # This catches partially overlapping stacked items.
+    avg_coverage = float(search_frac.mean())
+    if avg_coverage < 0.20:
+        return False
+
+    # Find the minimum coverage in the search zone
+    # Use a sliding window of 3 rows to smooth noise
+    if len(search_frac) >= 3:
+        smoothed = np.convolve(search_frac, np.ones(3) / 3, mode='valid')
+    else:
+        smoothed = search_frac
+
+    min_coverage = float(smoothed.min())
+    constriction_ratio = min_coverage / avg_coverage
+
+    print(f"[DEBUG] Original-image constriction: avg_coverage={avg_coverage:.2f}, "
+          f"min_coverage={min_coverage:.2f}, ratio={constriction_ratio:.2f}")
+
+    # If coverage drops to less than 75% of the average, it's a junction
+    # between two items (even with partial overlap at the waist area)
+    if constriction_ratio < 0.75:
+        return True
+
+    return False
+
+
+def _detect_two_item_color_split(image_bytes: bytes) -> bool:
+    """
+    Detect if an image contains two separate clothing items stacked vertically
+    by checking for a sharp colour difference between the upper and lower halves.
+    A real jumpsuit/one-piece has consistent colouring throughout; two items
+    (shirt + pants) will show a distinct colour boundary.
+    """
+    from PIL import Image
+    import numpy as np
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        arr = np.array(img)
+        alpha = arr[:, :, 3]
+        rgb = arr[:, :, :3].astype(np.float32)
+
+        opaque = alpha > 30
+        rows_any = np.any(opaque, axis=1)
+        if not rows_any.any():
+            return False
+
+        r_min = int(np.argmax(rows_any))
+        r_max = int(len(rows_any) - 1 - np.argmax(rows_any[::-1]))
+        garment_h = r_max - r_min + 1
+        if garment_h < 40:
+            return False
+
+        # Split into upper 40% and lower 40% (skip the middle 20% transition zone)
+        upper_end = r_min + int(garment_h * 0.40)
+        lower_start = r_min + int(garment_h * 0.60)
+
+        upper_mask = opaque[r_min:upper_end, :]
+        lower_mask = opaque[lower_start:r_max + 1, :]
+        upper_rgb = rgb[r_min:upper_end, :]
+        lower_rgb = rgb[lower_start:r_max + 1, :]
+
+        upper_pixels = upper_rgb[upper_mask]
+        lower_pixels = lower_rgb[lower_mask]
+
+        if len(upper_pixels) < 50 or len(lower_pixels) < 50:
+            return False
+
+        upper_mean = upper_pixels.mean(axis=0)
+        lower_mean = lower_pixels.mean(axis=0)
+
+        # Euclidean distance in RGB space between average colours
+        color_dist = float(np.linalg.norm(upper_mean - lower_mean))
+
+        # Also check standard deviation within each half — a patterned jumpsuit
+        # might have high inter-half difference but also high intra-half variance
+        upper_std = float(upper_pixels.std(axis=0).mean())
+        lower_std = float(lower_pixels.std(axis=0).mean())
+        avg_intra_std = (upper_std + lower_std) / 2
+
+        print(f"[DEBUG] two-item color split: dist={color_dist:.1f}, intra_std={avg_intra_std:.1f}")
+
+        # If the colour distance between halves is large AND each half is
+        # relatively uniform (low intra-std), it's two separate solid items.
+        # Threshold: distance > 50 RGB units with relatively uniform halves
+        if color_dist > 50 and avg_intra_std < 60:
+            return True
+
+        # Relaxed check: very large colour difference regardless of variance
+        if color_dist > 90:
+            return True
+
+    except Exception:
+        pass
+
+    return False
+
+
 def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = None) -> tuple[str, str, list[str]]:
     """Combined CLIP call for category + occasion detection (one forward pass)."""
     from PIL import Image
@@ -1530,6 +1795,17 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
 
     print(f"[DEBUG] CLIP raw: category={category}, sub={sub_category}, confidence={confidence:.3f}")
 
+    # Multi-item rejection: when CLIP says Jumpsuit/Romper, verify it's not
+    # actually two separate items placed together. Skip for Overalls — they
+    # genuinely have straps with visible gaps which is their normal structure.
+    if category == "Jumpsuits" and sub_category != "Overalls":
+        _is_multi = _detect_two_item_color_split(image_bytes)
+        _clip_check_bytes = original_bytes if original_bytes else image_bytes
+        _is_multi_clip = _clip_detect_multiple_items(_clip_check_bytes)
+        if _is_multi or _is_multi_clip:
+            print(f"[DEBUG] Jumpsuit rejected -> multi-item detected (color={_is_multi}, clip={_is_multi_clip})")
+            return ("__MULTI_ITEM__", "", [])
+
     # Shape-based correction: distinguish tops from dresses using silhouette.
     # Skip for Tank Top — those go through the Tank Top vs Overalls check instead.
     if category == "Tops" and sub_category != "Tank Top":
@@ -1556,13 +1832,19 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
                 best_top_idx = max(top_indices, key=lambda i: float(cat_probs[i]))
                 _, category, sub_category = _CLIP_LABELS[best_top_idx]
 
-    # Reverse correction: if CLIP says Dress but garment has leg splits, it's a jumpsuit
+    # Reverse correction: if CLIP says Dress but garment has leg splits, it's a jumpsuit.
+    # Only apply if CLIP's jumpsuit score was already notable (>5%) — otherwise the
+    # "leg shape" is just draped fabric or an irregular hem, not actual pant legs.
     if category == "Dresses" and _has_leg_shape(image_bytes):
         jump_indices = [i for i, (_, cat, _) in enumerate(_CLIP_LABELS) if cat == "Jumpsuits"]
         if jump_indices:
             best_jump_idx = max(jump_indices, key=lambda i: float(cat_probs[i]))
-            _, category, sub_category = _CLIP_LABELS[best_jump_idx]
-            print(f"[DEBUG] Dress->Jumpsuit override (leg shape detected): {sub_category}")
+            jump_score = float(cat_probs[best_jump_idx])
+            if jump_score > 0.05:
+                _, category, sub_category = _CLIP_LABELS[best_jump_idx]
+                print(f"[DEBUG] Dress->Jumpsuit override (leg shape detected, jump_score={jump_score:.3f}): {sub_category}")
+            else:
+                print(f"[DEBUG] Dress->Jumpsuit override SKIPPED (jump_score={jump_score:.3f} too low)")
 
     # Reverse correction: if CLIP says Dress with low confidence and the garment
     # is short with a waist pinch, run a dress vs romper CLIP check
@@ -1883,6 +2165,10 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
 def _analyze_clothing(image_bytes: bytes, original_bytes: bytes | None = None) -> dict:
     colors   = _extract_colors(image_bytes, n=3)
     category, sub_category, occasions = _classify_and_occasions(image_bytes, original_bytes=original_bytes)
+
+    if category == "__MULTI_ITEM__":
+        return {"__multi_item__": True}
+
     pattern  = _detect_pattern(image_bytes)
     styles   = _infer_styles(sub_category, colors)
 
@@ -1967,6 +2253,18 @@ def analyze(req: AnalyzeRequest, user_id: str = Depends(get_user_id)):
 
     classification_bytes = _tight_crop(processed_bytes)
     item = _analyze_clothing(classification_bytes, original_bytes=image_bytes)
+
+    if item.get("__multi_item__"):
+        return {
+            "success": True,
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": (
+                "This photo appears to contain more than one clothing item. "
+                "Please upload one item per photo (e.g. tops and bottoms separately)."
+            ),
+        }
+
     processed_bytes = _auto_crop(processed_bytes)
     processed_b64 = base64.b64encode(processed_bytes).decode()
     return {"success": True, "item": item, "processedImageBase64": processed_b64, "mimeType": "image/png"}
@@ -2090,6 +2388,21 @@ async def upload_and_analyze(
     visibility_ok, visibility_msg = _check_garment_visibility(processed_bytes)
     classification_bytes = _tight_crop(processed_bytes)
     item = _analyze_clothing(classification_bytes, original_bytes=image_bytes)
+
+    if item.get("__multi_item__"):
+        return {
+            "success": True,
+            "quality": quality,
+            "processedImageBase64": None,
+            "mimeType": "image/png",
+            "item": {},
+            "visibilityOk": False,
+            "visibilityMessage": (
+                "This photo appears to contain more than one clothing item. "
+                "Please upload one item per photo (e.g. tops and bottoms separately)."
+            ),
+        }
+
     processed_bytes = _auto_crop(processed_bytes)
     processed_b64 = base64.b64encode(processed_bytes).decode()
 
@@ -2207,6 +2520,20 @@ async def add_and_analyze(
         classification_bytes = _tight_crop(processed_bytes)
         colors = _extract_colors(classification_bytes, n=3)
         category, sub_category, occasions = _classify_and_occasions(classification_bytes, original_bytes=image_bytes)
+
+        # If classifier detected multiple items (e.g. shirt + pants misread as jumpsuit)
+        if category == "__MULTI_ITEM__":
+            return {
+                "success": True,
+                "quality": quality,
+                "item": {},
+                "visibilityOk": False,
+                "visibilityMessage": (
+                    "This photo appears to contain more than one clothing item. "
+                    "Please upload one item per photo (e.g. tops and bottoms separately)."
+                ),
+            }
+
         styles = _infer_styles(sub_category, colors)
 
         # 5. Smart crop for display/storage (skip if garment already fills frame)

@@ -37,16 +37,16 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Background removal** | Local rembg with dual-model strategy — u2net runs first (fast), then if sleeves/edges are lost (detected via mask uncertainty + width analysis), retries with ISNet-general-use for better segmentation; if both models fail, the image is rejected with a retake prompt; uses alpha matting for lighter garments and binary mask with hole-filling for dark/patterned garments where alpha matting fails (prevents colour corruption on dark items) |
 | **Person detection** | CLIP-based content classification detects people (including mirror selfies and body shots without visible face) and prompts retake with clothing only |
 | **Non-clothing object rejection** | CLIP detects food, electronics, furniture, animals, and random objects — only accepts clothing photos |
-| **Multi-item detection** | After bg removal, vertical alpha gap analysis detects when multiple garments are in one photo and prompts to photograph one at a time |
+| **Multi-item detection** | Multi-strategy detection catches when multiple garments are in one photo: (1) horizontal alpha gap analysis on bg-removed image, (2) connected component analysis via scipy, (3) width constriction detection, (4) colour split analysis between upper/lower halves, (5) original-image background gap and coverage constriction detection for same-colour items (e.g. black shirt + black shorts on a light surface); skips false positives on legitimate one-piece garments like overalls |
 | **Garment visibility check** | Checks coverage (min 8%), edge cropping (top/bottom/sides), and garment size — warns if item is cut off or too distant |
-| **CLIP classification** | Zero-shot image-text matching classifies garments into 5 main categories (Tops, Bottoms, Dresses, Jumpsuits, Outerwear) with 25 sub-categories; multi-layer post-correction uses garment silhouette (aspect ratio, waist pinch, leg detection, bodice detection) to distinguish dresses from skirts, rompers from skirts, tops from dresses, tank tops from overalls, and shorts from skirts; returns empty for low confidence so users can pick manually |
+| **CLIP classification** | Zero-shot image-text matching classifies garments into 5 main categories (Tops, Bottoms, Dresses, Jumpsuits, Outerwear) with 25 sub-categories; multi-layer post-correction uses garment silhouette (aspect ratio, waist pinch, leg detection, bodice detection) to distinguish dresses from skirts, rompers from skirts, tops from dresses, tank tops from overalls, and shorts from skirts; focused 4-way CLIP refinement distinguishes T-Shirts from Tank Tops, Vests, and Blouses using fabric/neckline/sleeve cues; Jumpsuit/Romper classifications trigger a multi-item verification guard (colour split + original-image gap analysis) to reject stacked separate items misidentified as one-pieces (Overalls excluded from this check); Dress→Jumpsuit leg-shape override requires minimum jumpsuit CLIP confidence (>5%) to prevent false conversions on draped fabrics; returns empty for low confidence so users can pick manually |
 | **Colour extraction** | K-means++ clustering (k=6) on opaque garment pixels with HSV-aware colour matching; only reports colours with significant coverage (20%+) — minor accents are ignored; maps to 16 named colours using hue/saturation/value rules to avoid confusing similar-looking colours (e.g. red vs black, pink vs brown) |
 | **Pattern detection** | Detects Solid, Striped, Floral, Graphic, or Patterned via channel/row/col variance |
 | **Occasion detection** | CLIP-based occasion inference detects suitable occasions (Casual, Work, Formal, Party, Sports, Travel, Festive) from the garment's visual style, boosted by subcategory rules |
 | **Style inference** | Automatic style tagging (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) based on sub-category and detected colours |
 | **Batch upload** | Select up to 20 photos at once; analysed with controlled concurrency (2 at a time) to prevent backend overload; 90-second timeout with exponential backoff retries; reviewed before saving |
 | **Mix & Match canvas** | Drag clothing items onto a freeform canvas to compose outfits; bg-removed images cached across sessions |
-| **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference; when no filters are selected, user's saved preferences automatically boost matching items |
+| **Smart outfit recommendations** | Client-side outfit builder scores combinations by colour harmony, formality matching, style affinity, and palette preference; when no filters are selected, user's saved preferences automatically boost matching items; discarded outfits are tracked and gently penalised in future scoring (−5 per discard, capped at −20) so rejected combos appear less often without being fully blocked |
 | **Occasion-aware filtering** | Hard garment-type exclusion rules: Formal excludes shorts/T-shirts; Date Night excludes casual/sporty; Workout whitelists activewear only |
 | **Colour palette filter** | Pick a colour palette (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) before generating; if no match, similar colours are suggested |
 | **Style preference integration** | User's saved style preferences (from onboarding or profile) influence outfit scoring via subtype affinity mapping |
@@ -75,7 +75,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Auth** | Supabase Auth — email/password + Google OAuth via `expo-auth-session` |
 | **Database** | Supabase (Postgres) — wardrobe items, saved outfits, favourites, calendar events, user preferences |
 | **Storage** | Supabase Storage bucket `wardrobe-images` for clothing photos |
-| **Local persistence** | `@react-native-async-storage/async-storage` for session flags, wardrobe cache, and notification settings |
+| **Local persistence** | `@react-native-async-storage/async-storage` for session flags, wardrobe cache, notification settings, and outfit discard history |
 | **Notifications** | `expo-notifications` — local scheduled notifications for outfit reminders (no push server required) |
 | **Safe areas** | `react-native-safe-area-context` — handles device safe area insets for status bar and gesture bar |
 | **AI / detection** | CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) for zero-shot classification, person detection, and occasion inference; rembg (u2net + ISNet-general-use fallback + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
@@ -218,6 +218,7 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 - Formality matching (subtype-level scores 0–4 ensure tops/bottoms/shoes are at compatible dress levels)
 - Style affinity (user's saved style preferences boost matching subtypes)
 - Palette preference (user's colour palettes boost items in preferred colour families)
+- Discard history penalty (−5 per previous discard of same combo, max −20 — nudges rejected outfits lower without eliminating them)
 
 **Dress + outerwear rule** — when a Dress is the main piece, Vests are excluded from outerwear pairing (only Jackets, Coats, Blazers, etc. are allowed) to avoid awkward combinations.
 
@@ -230,7 +231,7 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 - **Style filter** (Casual, Formal, Minimalist, Streetwear, Romantic, Sporty) — boosts items matching the style's subtype affinity
 - **Colour palette filter** (Neutrals, Pastels, Jewel Tones, Earth Tones, Monochrome, Bright & Bold) — filters items by colour family; if no match, similar colours are suggested
 
-**Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites via Supabase); swipe left or tap X to skip. Up to 5 outfits are generated per session.
+**Swiping phase** — swipe right or tap the heart to love an outfit (saves to favourites via Supabase); swipe left or tap X to discard (recorded in AsyncStorage per user — gently penalises that item combination in future scoring so it ranks lower over time). Up to 5 outfits are generated per session.
 
 **Finished phase** — summary of liked outfits with calendar scheduling shortcut. Two action buttons:
 - **Get New Suggestions** — regenerates with the same filters
@@ -313,6 +314,7 @@ AsyncStorage helpers for lightweight device-local flags and caching:
 | `hasSeenStylePrefs` / `markStylePrefsSeen` | `dressify_has_seen_style_prefs_<userId>` | Whether to show onboarding (per-user) |
 | `hasOnboarded` / `markOnboarded` | `dressify_has_onboarded` | General onboarding completion |
 | `getCachedWardrobe` / `setCachedWardrobe` | `dressify_wardrobe_cache_<userId>` | Cached wardrobe data for instant display on app open |
+| `getDiscardHistory` / `recordDiscard` | `dressify_outfit_discards_<userId>` | Tracks how many times each outfit combo was swiped left; used to gently penalise rejected outfits in future recommendations |
 | `clearAllAppData` | all keys | Full reset (e.g. factory reset) |
 
 ### `src/services/notifications.ts`
