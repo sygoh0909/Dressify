@@ -2162,15 +2162,129 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
     return (category, sub_category, occasions)
 
 
-def _analyze_clothing(image_bytes: bytes, original_bytes: bytes | None = None) -> dict:
-    colors   = _extract_colors(image_bytes, n=3)
-    category, sub_category, occasions = _classify_and_occasions(image_bytes, original_bytes=original_bytes)
+def _classify_with_gemma(image_bytes: bytes) -> dict | None:
+    """
+    Use Gemma 3 12B via OpenRouter to classify clothing from the image.
+    Returns a dict with category, subCategory, colors, occasions, pattern, styles
+    or None if OpenRouter is unavailable or the API key is not set.
+    """
+    import json
+    import os
+    import httpx
 
-    if category == "__MULTI_ITEM__":
+    api_key = os.environ.get("OPENROUTER_API_KEY", "")
+    if not api_key:
+        print("[DEBUG] OPENROUTER_API_KEY not set, falling back to CLIP")
+        return None
+
+    img_b64 = base64.b64encode(image_bytes).decode("utf-8")
+
+    prompt = """Look at this clothing item photo. Analyze and return ONLY a JSON object (no markdown, no explanation):
+
+{
+  "category": one of: "Tops", "Bottoms", "Dresses", "Jumpsuits", "Outerwear",
+  "subCategory": one of: "T-Shirt", "Blouse", "Sweater", "Tank Top", "Hoodie", "Cardigan", "Shirt", "Jeans", "Trousers", "Skirt", "Shorts", "Leggings", "Joggers", "Overalls", "Romper", "Jumpsuit", "Maxi", "Mini", "Midi", "Bodycon", "A-Line", "Wrap", "Jacket", "Coat", "Blazer", "Vest", "Parka",
+  "colors": array of 1-3 main colors from: "Black", "White", "Gray", "Beige", "Brown", "Pink", "Red", "Orange", "Yellow", "Green", "Blue", "Navy", "Purple", "Lavender", "Teal", "Cream",
+  "pattern": one of: "Solid", "Striped", "Floral", "Graphic", "Patterned",
+  "occasions": array of 1-3 from: "Casual", "Work", "Formal", "Party", "Sports", "Travel", "Festive",
+  "multipleItems": true if the image contains MORE THAN ONE separate clothing item (e.g. a shirt AND pants placed together), false if it's a single garment
+}
+
+Rules:
+- Tank Top = sleeveless, thin straps or no sleeves, short (ends at waist)
+- Dress = one piece extending past hips with a skirt portion
+- Overalls = has bib chest panel with shoulder straps + pants/shorts attached
+- Hoodie = MUST have a visible hood attached
+- Vest = sleeveless outerwear with zipper or buttons, worn as outer layer
+- If garment has straps and is LONG (past hips), it's a Dress not a Tank Top
+- Only report the most prominent 1-2 colors"""
+
+    try:
+        resp = httpx.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "google/gemma-4-26b-a4b-it:free",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}},
+                        ],
+                    }
+                ],
+                "temperature": 0.1,
+                "max_tokens": 600,
+            },
+            timeout=30.0,
+        )
+
+        if resp.status_code == 429:
+            print("[DEBUG] Gemma rate-limited, falling back to CLIP")
+            return None
+        if resp.status_code != 200:
+            print(f"[DEBUG] Gemma/OpenRouter error: status={resp.status_code}, body={resp.text[:200]}")
+            return None
+
+        response_text = resp.json()["choices"][0]["message"]["content"]
+        print(f"[DEBUG] Gemma raw response: {response_text[:200]}")
+
+        # Extract JSON from response (handle markdown code blocks)
+        json_str = response_text.strip()
+        if "```" in json_str:
+            json_str = json_str.split("```")[1]
+            if json_str.startswith("json"):
+                json_str = json_str[4:]
+            json_str = json_str.strip()
+        start = json_str.find("{")
+        end = json_str.rfind("}") + 1
+        if start >= 0 and end > start:
+            json_str = json_str[start:end]
+
+        result = json.loads(json_str)
+        print(f"[DEBUG] Gemma parsed: category={result.get('category')}, sub={result.get('subCategory')}, colors={result.get('colors')}")
+        return result
+
+    except httpx.TimeoutException:
+        print("[DEBUG] Gemma/OpenRouter timed out, falling back to CLIP")
+        return None
+    except json.JSONDecodeError as e:
+        print(f"[DEBUG] Gemma parse error: {e}")
+        return None
+    except Exception as e:
+        print(f"[DEBUG] Gemma unexpected error: {e}")
+        return None
+
+
+def _analyze_clothing(image_bytes: bytes, original_bytes: bytes | None = None) -> dict:
+    # Try Gemma (OpenRouter) first, fall back to CLIP if unavailable
+    _gemma_src = original_bytes if original_bytes else image_bytes
+    gemma_result = _classify_with_gemma(_gemma_src)
+
+    if gemma_result and gemma_result.get("multipleItems"):
         return {"__multi_item__": True}
 
-    pattern  = _detect_pattern(image_bytes)
-    styles   = _infer_styles(sub_category, colors)
+    if gemma_result and gemma_result.get("category"):
+        category = gemma_result.get("category", "")
+        sub_category = gemma_result.get("subCategory", "")
+        colors = gemma_result.get("colors", [])
+        pattern = gemma_result.get("pattern", "Solid")
+        occasions = gemma_result.get("occasions", ["Casual"])
+        styles = _infer_styles(sub_category, colors)
+    else:
+        # Fallback to CLIP-based classification
+        colors = _extract_colors(image_bytes, n=3)
+        category, sub_category, occasions = _classify_and_occasions(image_bytes, original_bytes=original_bytes)
+
+        if category == "__MULTI_ITEM__":
+            return {"__multi_item__": True}
+
+        pattern = _detect_pattern(image_bytes)
+        styles = _infer_styles(sub_category, colors)
 
     primary_color = colors[0] if colors else "Unknown"
     name = f"{primary_color} {sub_category}".strip() if sub_category else ""
@@ -2518,11 +2632,10 @@ async def add_and_analyze(
 
         # 4. Always tight-crop for CLIP classification (matches original behavior)
         classification_bytes = _tight_crop(processed_bytes)
-        colors = _extract_colors(classification_bytes, n=3)
-        category, sub_category, occasions = _classify_and_occasions(classification_bytes, original_bytes=image_bytes)
 
-        # If classifier detected multiple items (e.g. shirt + pants misread as jumpsuit)
-        if category == "__MULTI_ITEM__":
+        # Try Gemma (OpenRouter) first, fall back to CLIP
+        ollama_result = _classify_with_gemma(image_bytes)
+        if ollama_result and ollama_result.get("multipleItems"):
             return {
                 "success": True,
                 "quality": quality,
@@ -2533,6 +2646,27 @@ async def add_and_analyze(
                     "Please upload one item per photo (e.g. tops and bottoms separately)."
                 ),
             }
+
+        if ollama_result and ollama_result.get("category"):
+            category = ollama_result.get("category", "")
+            sub_category = ollama_result.get("subCategory", "")
+            colors = ollama_result.get("colors", [])
+            occasions = ollama_result.get("occasions", ["Casual"])
+        else:
+            colors = _extract_colors(classification_bytes, n=3)
+            category, sub_category, occasions = _classify_and_occasions(classification_bytes, original_bytes=image_bytes)
+
+            if category == "__MULTI_ITEM__":
+                return {
+                    "success": True,
+                    "quality": quality,
+                    "item": {},
+                    "visibilityOk": False,
+                    "visibilityMessage": (
+                        "This photo appears to contain more than one clothing item. "
+                        "Please upload one item per photo (e.g. tops and bottoms separately)."
+                    ),
+                }
 
         styles = _infer_styles(sub_category, colors)
 

@@ -46,7 +46,12 @@ async function analyzeImage(imageUri: string, retries = 3): Promise<{
 }> {
   const headers = await _authHeaders();
   const formData = new FormData();
-  (formData as any).append('file', { uri: imageUri, type: 'image/jpeg', name: 'clothing.jpg' } as any);
+  if (Platform.OS === 'web') {
+    const blob = await fetch(imageUri).then(r => r.blob());
+    formData.append('file', blob, 'clothing.jpg');
+  } else {
+    (formData as any).append('file', { uri: imageUri, type: 'image/jpeg', name: 'clothing.jpg' } as any);
+  }
 
   let lastError: any;
   for (let attempt = 0; attempt <= retries; attempt++) {
