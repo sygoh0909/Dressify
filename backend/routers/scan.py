@@ -2164,7 +2164,7 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
 
 def _classify_with_gemma(image_bytes: bytes) -> dict | None:
     """
-    Use Gemma 3 12B via OpenRouter to classify clothing from the image.
+    Use Gemma via OpenRouter to classify clothing from the image.
     Returns a dict with category, subCategory, colors, occasions, pattern, styles
     or None if OpenRouter is unavailable or the API key is not set.
     """
@@ -2634,8 +2634,8 @@ async def add_and_analyze(
         classification_bytes = _tight_crop(processed_bytes)
 
         # Try Gemma (OpenRouter) first, fall back to CLIP
-        ollama_result = _classify_with_gemma(image_bytes)
-        if ollama_result and ollama_result.get("multipleItems"):
+        gemma_result = _classify_with_gemma(image_bytes)
+        if gemma_result and gemma_result.get("multipleItems"):
             return {
                 "success": True,
                 "quality": quality,
@@ -2647,11 +2647,11 @@ async def add_and_analyze(
                 ),
             }
 
-        if ollama_result and ollama_result.get("category"):
-            category = ollama_result.get("category", "")
-            sub_category = ollama_result.get("subCategory", "")
-            colors = ollama_result.get("colors", [])
-            occasions = ollama_result.get("occasions", ["Casual"])
+        if gemma_result and gemma_result.get("category"):
+            category = gemma_result.get("category", "")
+            sub_category = gemma_result.get("subCategory", "")
+            colors = gemma_result.get("colors", [])
+            occasions = gemma_result.get("occasions", ["Casual"])
         else:
             colors = _extract_colors(classification_bytes, n=3)
             category, sub_category, occasions = _classify_and_occasions(classification_bytes, original_bytes=image_bytes)
