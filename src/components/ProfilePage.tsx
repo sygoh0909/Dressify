@@ -143,6 +143,10 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   }, []);
 
   const handleNotifToggle = async (val: boolean) => {
+    if (Platform.OS === 'web') {
+      Alert.alert('Not Supported', 'Notifications are not available in the web version.');
+      return;
+    }
     setNotifOn(val);
     if (val) {
       const granted = await requestPermissions();
@@ -265,6 +269,12 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
           setSavingProfile(false);
           return;
         }
+        const pwValid = /^(?=.*[a-zA-Z])(?=.*\d).{8,}$/;
+        if (!pwValid.test(editNewPw.trim())) {
+          setProfileSaveMsg('New password must be at least 8 characters and include both letters and numbers.');
+          setSavingProfile(false);
+          return;
+        }
         // Re-authenticate with current password before changing
         const { error: signInErr } = await supabase.auth.signInWithPassword({
           email: displayEmail,
@@ -291,6 +301,13 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   };
 
   const handleLogout = () => {
+    if (Platform.OS === 'web') {
+      if (window.confirm('Are you sure you want to log out?')) {
+        setLoggingOut(true);
+        signOut();
+      }
+      return;
+    }
     Alert.alert(
       'Log Out',
       'Are you sure you want to log out?',
@@ -302,8 +319,6 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
           onPress: async () => {
             setLoggingOut(true);
             await signOut();
-            // App.tsx watches user state — when it becomes null
-            // it automatically navigates back to the welcome screen
           },
         },
       ]

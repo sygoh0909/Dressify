@@ -235,7 +235,8 @@ function SignupModal({ visible, onClose, onSuccess, onSwitchLogin, onGoogle }: {
 
   const submit = async () => {
     if (!name.trim() || !email.trim() || !pw) { setErr('Please fill in all fields'); return; }
-    if (pw.length < 6) { setErr('Password must be at least 6 characters'); return; }
+    const pwValid = /^(?=.*[a-zA-Z])(?=.*\d).{8,}$/;
+    if (!pwValid.test(pw)) { setErr('Password must be at least 8 characters and include both letters and numbers'); return; }
     if (pw !== pw2) { setErr('Passwords do not match'); return; }
     setBusy(true); setErr('');
     const { error } = await signUp(email, pw, name);
@@ -329,7 +330,7 @@ function SignupModal({ visible, onClose, onSuccess, onSwitchLogin, onGoogle }: {
             </View>
 
             <Text style={[s.label, { marginTop: 14 }]}>Password</Text>
-            <PwInput value={pw} onChange={setPw} placeholder="At least 6 characters" />
+            <PwInput value={pw} onChange={setPw} placeholder="At least 8 characters, letters & numbers" />
 
             <Text style={[s.label, { marginTop: 14 }]}>Confirm Password</Text>
             <PwInput value={pw2} onChange={setPw2} placeholder="Repeat your password" />
