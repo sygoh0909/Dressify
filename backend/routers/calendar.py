@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from auth import get_user_id
-from db import upsert_calendar_event, get_calendar_events, delete_calendar_event, count_calendar_events_for_date
+from db import upsert_calendar_event, get_calendar_events, delete_calendar_event, count_calendar_events_for_date, get_calendar_events_for_date
 
 router = APIRouter()
 
@@ -22,9 +22,14 @@ class ScheduleRequest(BaseModel):
 
 @router.post("/schedule")
 def schedule(req: ScheduleRequest, user_id: str = Depends(get_user_id)):
-    existing_count = count_calendar_events_for_date(user_id, req.date)
-    if existing_count >= MAX_OUTFITS_PER_DAY:
+    existing = get_calendar_events_for_date(user_id, req.date)
+    if len(existing) >= MAX_OUTFITS_PER_DAY:
         raise HTTPException(status_code=400, detail="Maximum 2 outfits per day reached")
+
+    incoming_sorted = sorted(req.itemIds or [])
+    for ev in existing:
+        if sorted(ev.get("itemIds") or []) == incoming_sorted:
+            raise HTTPException(status_code=409, detail="This outfit is already scheduled for this date")
 
     event = {
         "id": str(uuid.uuid4()),

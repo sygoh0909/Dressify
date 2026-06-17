@@ -114,6 +114,16 @@ const SUBTYPE_FORMALITY: Record<string, number> = {
   'Backpack': 0, 'Tote': 2, 'Handbag': 3, 'Clutch': 4, 'Crossbody': 1, 'Shoulder Bag': 2,
 };
 
+// Style preference → matching occasion tags (for boosting items with matching occasions)
+const STYLE_OCCASIONS: Record<string, string[]> = {
+  'casual':     ['Casual', 'Travel'],
+  'formal':     ['Formal', 'Work'],
+  'minimalist': ['Work', 'Casual'],
+  'streetwear': ['Casual', 'Travel'],
+  'romantic':   ['Party', 'Formal'],
+  'sporty':     ['Sports', 'Casual'],
+};
+
 // Style-to-subtype affinity — which subtypes align with each style preference
 const STYLE_SUBTYPES: Record<string, string[]> = {
   'casual':     ['T-Shirt', 'Jeans', 'Sneakers', 'Hoodie', 'Shorts', 'Backpack', 'Crossbody', 'Sandals', 'Tank Top'],
@@ -184,18 +194,31 @@ function colorHarmonyScore(colorsA: string[], colorsB: string[]): number {
 
 function styleAffinityScore(item: ClothingItem, userStyles: string[]): number {
   if (!userStyles.length) return 0;
-  // Use per-item style tags if available (from scan detection)
+  let score = 0;
+
+  // Check per-item style tags (from scan detection)
   if (item.styles?.length) {
     const matches = item.styles.filter(s => userStyles.includes(s)).length;
-    return Math.min(matches / Math.max(userStyles.length, 1), 1);
+    score += matches;
+  } else if (item.subCategory) {
+    // Fallback: infer from subCategory
+    for (const style of userStyles) {
+      const subs = STYLE_SUBTYPES[style] ?? [];
+      if (subs.includes(item.subCategory)) score += 1;
+    }
   }
-  // Fallback: infer from subCategory
-  if (!item.subCategory) return 0;
-  let score = 0;
-  for (const style of userStyles) {
-    const subs = STYLE_SUBTYPES[style] ?? [];
-    if (subs.includes(item.subCategory)) score += 1;
+
+  // Also check occasion tags — "formal" pref matches items tagged "Formal"/"Work"
+  if (item.occasions?.length) {
+    for (const style of userStyles) {
+      const matchingOccasions = STYLE_OCCASIONS[style] ?? [];
+      if (item.occasions.some(o => matchingOccasions.includes(o))) {
+        score += 1;
+        break;
+      }
+    }
   }
+
   return Math.min(score / Math.max(userStyles.length, 1), 1);
 }
 
@@ -205,6 +228,17 @@ function paletteAffinityScore(item: ClothingItem, userColorPalettes: string[]): 
   if (!preferred.length) return 0;
   const matching = item.colors.filter(c => preferred.includes(c)).length;
   return Math.min(matching / item.colors.length, 1);
+}
+
+function inferOccasionFromPieces(pieces: ClothingItem[]): string {
+  const counts: Record<string, number> = {};
+  for (const p of pieces) {
+    if (p.occasions?.length) {
+      for (const o of p.occasions) counts[o] = (counts[o] ?? 0) + 1;
+    }
+  }
+  if (!Object.keys(counts).length) return 'Casual';
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
 }
 
 function outfitStyleCoherence(pieces: ClothingItem[]): number {
@@ -335,13 +369,13 @@ function buildOutfits(
     const combinedStyles = [...new Set([...userPrefs.styles, ...selStyles])];
     if (combinedStyles.length) {
       const affinities = pieces.map(p => styleAffinityScore(p, combinedStyles));
-      score += (affinities.reduce((a, b) => a + b, 0) / affinities.length) * 25;
+      score += (affinities.reduce((a, b) => a + b, 0) / affinities.length) * 35;
     }
 
     // User color palette affinity
     if (userPrefs.colors.length) {
       const palAffinities = pieces.map(p => paletteAffinityScore(p, userPrefs.colors));
-      score += (palAffinities.reduce((a, b) => a + b, 0) / palAffinities.length) * 15;
+      score += (palAffinities.reduce((a, b) => a + b, 0) / palAffinities.length) * 25;
     }
 
     // Color tag match bonus
@@ -430,24 +464,42 @@ function buildOutfits(
     }
   }
 
-  // When no filters are selected, boost outfits that match user preferences more heavily
+  // When no filters are selected, use tiered priority:
+  // Tier 1: matches BOTH style + colour prefs (+200)
+  // Tier 2: matches style OR colour prefs (+100)
+  // Tier 3: no preference match (no boost — fills remaining slots)
   const noFiltersActive = !occasions.length && !colors.length && !selStyles.length;
   if (noFiltersActive && (userPrefs.styles.length || userPrefs.colors.length)) {
+    const prefColors = userPrefs.colors.flatMap(p => PALETTE_COLORS[p] ?? []);
+    const prefSet = new Set(prefColors);
+    console.log('[RECO] noFilters mode — userPrefs:', JSON.stringify(userPrefs), '| prefColors:', prefColors);
+    console.log('[RECO] candidates count:', candidates.length);
+    let tier1 = 0, tier2 = 0, tier3 = 0;
     for (const c of candidates) {
-      // Extra style boost when no filters — reward items matching user's preferred styles
-      if (userPrefs.styles.length) {
-        const styleMatches = c.pieces.filter(p => styleAffinityScore(p, userPrefs.styles) > 0).length;
-        if (styleMatches >= 2) c.score += 25;
-        else if (styleMatches === 1) c.score += 10;
-      }
-      // Extra colour palette boost when no filters
-      if (userPrefs.colors.length) {
-        const prefColors = userPrefs.colors.flatMap(p => PALETTE_COLORS[p] ?? []);
-        const prefSet = new Set(prefColors);
-        const colorMatches = c.pieces.filter(p => p.colors?.some(col => prefSet.has(col))).length;
-        if (colorMatches >= 2) c.score += 20;
-        else if (colorMatches === 1) c.score += 8;
-      }
+      const styleMatchCount = userPrefs.styles.length
+        ? c.pieces.filter(p => styleAffinityScore(p, userPrefs.styles) > 0).length
+        : 0;
+      const matchesStyle = styleMatchCount >= 1;
+
+      const colorMatchCount = userPrefs.colors.length
+        ? c.pieces.filter(p => p.colors?.some(col => prefSet.has(col))).length
+        : 0;
+      const matchesColor = colorMatchCount >= 1;
+
+      if (matchesStyle && matchesColor) { c.score += 200; tier1++; }
+      else if (matchesStyle || matchesColor) { c.score += 100; tier2++; }
+      else { tier3++; }
+
+      if (styleMatchCount >= 2) c.score += 30;
+      if (colorMatchCount >= 2) c.score += 30;
+    }
+    console.log(`[RECO] Tier1(style+color): ${tier1}, Tier2(style|color): ${tier2}, Tier3(none): ${tier3}`);
+    // Log first few items to understand why matching fails
+    const sampleItems = items.slice(0, 5);
+    for (const item of sampleItems) {
+      const sa = styleAffinityScore(item, userPrefs.styles);
+      const cm = item.colors?.some(col => prefSet.has(col)) ?? false;
+      console.log(`[RECO] Item "${item.name}" sub=${item.subCategory} styles=${JSON.stringify(item.styles)} occasions=${JSON.stringify(item.occasions)} colors=${JSON.stringify(item.colors)} → styleScore=${sa} colorMatch=${cm}`);
     }
   }
 
@@ -822,8 +874,8 @@ export function OutfitRecommendationsSwipe({
       styles: combinedStyles,
       colors: userPrefs.colors,
     };
-    // selColors now contains individual color names directly
-    const result = buildOutfits(clothingItems, selOccasions, selColors, effectivePrefs, combinedStyles, MAX_OUTFITS, discardMap);
+    // selExtraStyles = explicitly selected filter styles (not user prefs)
+    const result = buildOutfits(clothingItems, selOccasions, selColors, effectivePrefs, selExtraStyles, MAX_OUTFITS, discardMap);
     if (result.noColorMatch) {
       setFilterWarning({ type: 'color', suggested: result.suggestedColors });
       return;
@@ -837,15 +889,18 @@ export function OutfitRecommendationsSwipe({
       return;
     }
     if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
-    const occasion = selOccasions[0] ?? 'Casual';
-    const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
-    startQueue(result.outfits.map((pieces, i) => ({
-      id: String(i + 1),
-      name: namePool[i % namePool.length],
-      occasion,
-      itemIds: pieces.map(p => p.id),
-      pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
-    })));
+    const filterOccasion = selOccasions[0];
+    startQueue(result.outfits.map((pieces, i) => {
+      const occasion = filterOccasion ?? inferOccasionFromPieces(pieces);
+      const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
+      return {
+        id: String(i + 1),
+        name: namePool[i % namePool.length],
+        occasion,
+        itemIds: pieces.map(p => p.id),
+        pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
+      };
+    }));
   };
 
   const openDatePicker = (outfit: RecommendedOutfit) => {
@@ -962,17 +1017,19 @@ export function OutfitRecommendationsSwipe({
               <TouchableOpacity
                 onPress={() => {
                   setFilterWarning(null);
-                  const combinedStyles = [...new Set([...userPrefs.styles, ...selExtraStyles])];
-                  const result = buildOutfits(clothingItems, selOccasions, [], userPrefs, combinedStyles, MAX_OUTFITS, discardMap);
-                  const occasion = selOccasions[0] ?? 'Casual';
-                  const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
-                  startQueue(result.outfits.map((pieces, i) => ({
-                    id: String(i + 1),
-                    name: namePool[i % namePool.length],
-                    occasion,
-                    itemIds: pieces.map(p => p.id),
-                    pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
-                  })));
+                  const result = buildOutfits(clothingItems, selOccasions, [], userPrefs, selExtraStyles, MAX_OUTFITS, discardMap);
+                  const filterOccasion = selOccasions[0];
+                  startQueue(result.outfits.map((pieces, i) => {
+                    const occasion = filterOccasion ?? inferOccasionFromPieces(pieces);
+                    const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
+                    return {
+                      id: String(i + 1),
+                      name: namePool[i % namePool.length],
+                      occasion,
+                      itemIds: pieces.map(p => p.id),
+                      pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
+                    };
+                  }));
                 }}
                 style={s.filterWarnShowBtn}
                 activeOpacity={0.8}
@@ -1047,16 +1104,19 @@ export function OutfitRecommendationsSwipe({
               <TouchableOpacity onPress={() => {
                 setSelOccasions([]); setSelColors([]); setSelExtraStyles([]);
                 setLoadError(null); setFilterWarning(null);
-                const result = buildOutfits(clothingItems, [], [], userPrefs, [], MAX_OUTFITS, discardMap);
+                const result = buildOutfits(clothingItems, [], [], { styles: [], colors: [] }, [], MAX_OUTFITS, discardMap);
                 if (!result.outfits.length) { setLoadError('Add at least 2 items from different categories first.'); return; }
-                const namePool = OCCASION_NAMES['Casual'] ?? DEFAULT_NAMES;
-                startQueue(result.outfits.map((pieces, i) => ({
-                  id: String(i + 1),
-                  name: namePool[i % namePool.length],
-                  occasion: 'Casual',
-                  itemIds: pieces.map(p => p.id),
-                  pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
-                })));
+                startQueue(result.outfits.map((pieces, i) => {
+                  const occasion = inferOccasionFromPieces(pieces);
+                  const namePool = OCCASION_NAMES[occasion] ?? DEFAULT_NAMES;
+                  return {
+                    id: String(i + 1),
+                    name: namePool[i % namePool.length],
+                    occasion,
+                    itemIds: pieces.map(p => p.id),
+                    pieces: pieces.map(p => ({ id: p.id, name: p.name, image: p.image, colors: p.colors ?? [] })),
+                  };
+                }));
               }} activeOpacity={0.85} style={s.skipBtn}>
                 <Text style={s.skipBtnTxt}>Surprise Me</Text>
               </TouchableOpacity>

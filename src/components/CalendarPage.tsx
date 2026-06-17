@@ -94,32 +94,37 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
 
     const incomingSorted = [...itemIds].sort().join(',');
 
-    // Use functional update to avoid stale closure over plans
+    // Check for duplicates before persisting
+    let blocked = false;
     setPlansLocal(prev => {
       const existingOnDate = prev.filter(x => x.date === targetDate);
       const alreadyExists = existingOnDate.some(x => [...(x.itemIds ?? [])].sort().join(',') === incomingSorted);
       if (alreadyExists) {
+        blocked = true;
         setTimeout(() => crossAlert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
         return prev;
       }
       if (existingOnDate.length >= 2) {
+        blocked = true;
         setTimeout(() => crossAlert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
         return prev;
       }
       return [...prev, { date: targetDate, outfitName: name, outfitType: type, itemIds }];
     });
 
-    // Persist in background
-    scheduleOutfit({ date: targetDate, outfitName: name, outfitType: type, itemIds })
-      .then(saved => {
-        setPlansLocal(prev => prev.map(p =>
-          !p.id && p.date === targetDate && [...(p.itemIds ?? [])].sort().join(',') === incomingSorted
-            ? { ...p, id: saved.id }
-            : p
-        ));
-        scheduleOutfitReminder(saved.id, targetDate, name);
-      })
-      .catch(() => {});
+    // Only persist if not blocked
+    if (!blocked) {
+      scheduleOutfit({ date: targetDate, outfitName: name, outfitType: type, itemIds })
+        .then(saved => {
+          setPlansLocal(prev => prev.map(p =>
+            !p.id && p.date === targetDate && [...(p.itemIds ?? [])].sort().join(',') === incomingSorted
+              ? { ...p, id: saved.id }
+              : p
+          ));
+          scheduleOutfitReminder(saved.id, targetDate, name);
+        })
+        .catch(() => {});
+    }
   }, [outfitToSchedule]);
 
   const year = current.getFullYear();

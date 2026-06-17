@@ -160,6 +160,18 @@ def count_calendar_events_for_date(user_id: str, date: str) -> int:
 
 
 @with_retry
+def get_calendar_events_for_date(user_id: str, date: str) -> list[dict]:
+    res = (
+        _db().table("calendar_events")
+        .select("*")
+        .eq("userId", user_id)
+        .eq("date", date)
+        .execute()
+    )
+    return res.data or []
+
+
+@with_retry
 def upsert_calendar_event(event: dict) -> dict:
     db = _db()
     try:
