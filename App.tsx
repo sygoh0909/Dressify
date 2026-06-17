@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert, LogBox } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, LogBox, Platform } from 'react-native';
+import { crossAlert } from './src/services/alert';
 
 LogBox.ignoreLogs([
   'expo-notifications',
@@ -40,6 +41,7 @@ import { CalendarPage } from './src/components/CalendarPage';
 import { ProfilePage } from './src/components/ProfilePage';
 import { ScanPage } from './src/components/ScanPage';
 import { AddItemsPage } from './src/components/AddItemsPage';
+import { ResetPasswordScreen } from './src/components/ResetPasswordScreen';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -73,6 +75,7 @@ function AppInner() {
   const [favOutfits, setFavOutfits]     = useState<SavedOutfit[]>([]);
 
   const prevUserRef = useRef<typeof user>(null);
+  const recoveryInProgress = useRef(false);
 
   // ── Load wardrobe from DB whenever user is logged in ─────────
   useEffect(() => {
@@ -108,8 +111,25 @@ function AppInner() {
     if (loading) return; // wait for Supabase auth to resolve first
 
     const bootstrap = async () => {
+      // Check if we're opening from a recovery link (initial URL on web)
+      const initialUrl = await Linking.getInitialURL();
+      if (initialUrl) {
+        const frag = initialUrl.includes('#') ? initialUrl.split('#')[1] : initialUrl.split('?')[1] ?? '';
+        const p = new URLSearchParams(frag);
+        if (p.get('type') === 'recovery' && p.get('access_token') && p.get('refresh_token')) {
+          recoveryInProgress.current = true;
+          setNavData({ accessToken: p.get('access_token'), refreshToken: p.get('refresh_token') });
+          setPage('reset-password');
+          // Clear URL hash so refresh doesn't re-trigger
+          if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          setAppReady(true);
+          return;
+        }
+      }
+
       if (user) {
-        // User is already logged in (session was persisted by Supabase + AsyncStorage)
         const alreadySeenPrefs = await hasSeenStylePrefs(user.id);
         if (!alreadySeenPrefs) {
           setShowPrefs(true);
@@ -117,7 +137,6 @@ function AppInner() {
           setPage('home');
         }
       } else {
-        // No session → show welcome/login
         setPage('welcome');
       }
       setAppReady(true);
@@ -134,7 +153,8 @@ function AppInner() {
     if (!appReady) return; // don't fire during initial bootstrap
 
     if (prev && !user) {
-      // Just logged out → clear all in-memory state and go to welcome
+      // Just logged out — skip if recovery flow (signOut after updateUser)
+      if (recoveryInProgress.current) return;
       setItems([]);
       setFavIds([]);
       setCalPlans([]);
@@ -149,7 +169,8 @@ function AppInner() {
       setPage('welcome');
       setShowPrefs(false);
     } else if (!prev && user) {
-      // Just logged in → check if this specific user has seen style prefs
+      // Just logged in — but skip redirect if this is a password recovery flow
+      if (recoveryInProgress.current) return;
       hasSeenStylePrefs(user.id).then(seen => {
         if (!seen) setShowPrefs(true);
         else setPage('home');
@@ -182,20 +203,24 @@ function AppInner() {
       const refreshToken = params.get('refresh_token');
       const type         = params.get('type');
       if (accessToken && refreshToken) {
-        const { data: sessData } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-        // After email confirmation, type === 'signup' → show prefs if not seen
-        if (type === 'signup') {
-          const uid = sessData.session?.user?.id;
-          const seen = uid ? await hasSeenStylePrefs(uid) : false;
-          if (!seen) setShowPrefs(true);
-          else setPage('home');
+        if (type === 'recovery') {
+          recoveryInProgress.current = true;
+          setNavData({ accessToken, refreshToken });
+          setPage('reset-password');
         } else {
-          setPage('home');
+          const { data: sessData } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+          if (type === 'signup') {
+            const uid = sessData.session?.user?.id;
+            const seen = uid ? await hasSeenStylePrefs(uid) : false;
+            if (!seen) setShowPrefs(true);
+            else setPage('home');
+          } else {
+            setPage('home');
+          }
         }
       }
     };
     const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
-    Linking.getInitialURL().then(url => { if (url) handleUrl(url); });
     return () => sub.remove();
   }, []);
 
@@ -272,7 +297,7 @@ function AppInner() {
       message = lines.join('\n\n');
     }
 
-    Alert.alert(
+    crossAlert(
       hasRelated ? 'Delete item & related outfits?' : 'Delete item?',
       message,
       [
@@ -341,6 +366,8 @@ function AppInner() {
 
   // ── Page router ───────────────────────────────────────────────
   switch (page) {
+    case 'reset-password':
+      return <ResetPasswordScreen accessToken={navData?.accessToken} refreshToken={navData?.refreshToken} onDone={() => { recoveryInProgress.current = false; setPage('welcome'); }} />;
     case 'welcome':
       return <WelcomeScreen onGetStarted={() => {
         // onGetStarted is called after successful login; user is set by onAuthStateChange

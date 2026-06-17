@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────
 // ScanPage.tsx — pixel-perfect React Native version
 // ─────────────────────────────────────────────────
-import { View, Text, TouchableOpacity, StyleSheet, Alert, Platform, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, StatusBar } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Camera, Upload, Images } from 'lucide-react-native';
@@ -13,7 +14,7 @@ interface ScanPageProps { onNavigate: (page: string, data?: any) => void; }
 export function ScanPage({ onNavigate }: ScanPageProps) {
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') { Alert.alert('Permission needed', 'Camera permission is required'); return; }
+    if (status !== 'granted') { crossAlert('Permission needed', 'Camera permission is required'); return; }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.85 });
     if (!result.canceled) onNavigate('add-items', { imageUri: result.assets[0].uri });
   };
@@ -25,7 +26,7 @@ export function ScanPage({ onNavigate }: ScanPageProps) {
 
   const pickMultipleImages = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') { Alert.alert('Permission needed', 'Photo library permission is required'); return; }
+    if (status !== 'granted') { crossAlert('Permission needed', 'Photo library permission is required'); return; }
     const result = await ImagePicker.launchImageLibraryAsync({
       quality: 0.85,
       allowsMultipleSelection: true,

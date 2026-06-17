@@ -4,8 +4,9 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Modal, Pressable, Dimensions,
-  TextInput, Alert, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
+  TextInput, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -380,7 +381,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
   const handleSave = async () => {
     if (!outfitName.trim() || saving) return;
     const err = validateOutfit();
-    if (err) { Alert.alert('Incomplete outfit', err); return; }
+    if (err) { crossAlert('Incomplete outfit', err); return; }
     setSaving(true);
     try {
       const result = await saveOutfit({
@@ -398,7 +399,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
       }, 1600);
     } catch {
       setSaving(false);
-      Alert.alert('Save failed', 'Could not save the outfit. Please try again.');
+      crossAlert('Save failed', 'Could not save the outfit. Please try again.');
     }
   };
 
@@ -584,7 +585,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
             <TouchableOpacity
               onPress={() => {
                 const err = validateOutfit();
-                if (err) { Alert.alert('Incomplete outfit', err); return; }
+                if (err) { crossAlert('Incomplete outfit', err); return; }
                 setShowSchedule(true);
               }}
               style={styles.calBtn} activeOpacity={0.8}
@@ -595,9 +596,9 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
             <TouchableOpacity
               onPress={() => {
                 const err = validateOutfit();
-                if (err) { Alert.alert('Incomplete outfit', err); return; }
+                if (err) { crossAlert('Incomplete outfit', err); return; }
                 if (isDuplicate) {
-                  Alert.alert('Already saved', 'This outfit combination is already in your saved outfits.');
+                  crossAlert('Already saved', 'This outfit combination is already in your saved outfits.');
                   return;
                 }
                 setShowSave(true);

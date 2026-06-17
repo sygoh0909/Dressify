@@ -2,9 +2,10 @@
 import { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Switch, Modal, Pressable, Alert, TextInput,
+  Switch, Modal, Pressable, TextInput,
   KeyboardAvoidingView, Platform, Image, StatusBar,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Settings, User, Heart, Bell, Lock, HelpCircle, LogOut, ShoppingBag, Sparkles, X, Trash2, Check, Eye, ChevronLeft, Shirt, EyeOff, Camera, ChevronDown, ChevronUp, MessageSquare, Send } from 'lucide-react-native';
@@ -144,7 +145,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
 
   const handleNotifToggle = async (val: boolean) => {
     if (Platform.OS === 'web') {
-      Alert.alert('Not Supported', 'Notifications are not available in the web version.');
+      crossAlert('Not Supported', 'Notifications are not available in the web version.');
       return;
     }
     setNotifOn(val);
@@ -152,7 +153,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
       const granted = await requestPermissions();
       if (!granted) {
         setNotifOn(false);
-        Alert.alert('Permission Required', 'Please enable notifications in your device settings.');
+        crossAlert('Permission Required', 'Please enable notifications in your device settings.');
         return;
       }
       setShowTimePicker(true);
@@ -231,7 +232,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const handlePickProfilePic = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please allow photo library access in your phone settings.');
+      crossAlert('Permission needed', 'Please allow photo library access in your phone settings.');
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -308,7 +309,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
       }
       return;
     }
-    Alert.alert(
+    crossAlert(
       'Log Out',
       'Are you sure you want to log out?',
       [

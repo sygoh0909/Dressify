@@ -57,9 +57,10 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Profile** | Display name, avatar (camera roll photo synced to Supabase metadata), wardrobe stats, editable name/email/password |
 | **Style preferences (Profile)** | View and edit style types and colour palettes directly from Profile > Preferences without re-running onboarding |
 | **Help & Support** | In-app FAQ accordion with 8 common questions, plus a feedback form with category selection (General / Bug Report / Feature Request) |
-| **Authentication** | Email/password sign-up & login, Google OAuth, forgot password with email verification, email confirmation deep links |
+| **Authentication** | Email/password sign-up & login (password must be at least 8 characters and include both letters and numbers), Google OAuth, forgot password with email recovery link and dedicated "Set New Password" screen, email confirmation deep links |
 | **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) — per-user via AsyncStorage |
 | **Bootstrap endpoint** | Single `/user/bootstrap` API call loads wardrobe items, saved outfits, and favourites at once for fast app startup |
+| **Cross-platform alerts** | All confirmation dialogs and error messages use a `crossAlert` utility that renders native `Alert.alert` on mobile and `window.confirm`/`window.alert` on web — ensuring dialogs are never silently swallowed |
 | **Offline-ready caching** | Wardrobe data cached in AsyncStorage for instant display; fresh data loaded in background |
 | **Cascading delete** | Deleting an item also removes related outfits, favourites, and calendar events with user confirmation |
 
@@ -128,6 +129,7 @@ dressify-app/
     │   ├── WardrobePage.tsx          # Mix & Match canvas with draggable outfit builder
     │   ├── OutfitRecommendationsSwipe.tsx  # Swipeable outfit cards with scoring & filters
     │   ├── CalendarPage.tsx          # Monthly calendar for scheduling outfits (DB-persisted)
+    │   ├── ResetPasswordScreen.tsx    # Set new password screen (shown after clicking recovery link)
     │   ├── ProfilePage.tsx           # User profile, stats, saved/fav outfits, prefs, help
     │   ├── BottomNavigation.tsx      # Shared bottom tab bar (5 tabs)
     │   └── figma/
@@ -140,6 +142,7 @@ dressify-app/
     │   ├── supabase.ts               # Supabase client (URL, anon key, AsyncStorage session)
     │   ├── api.ts                    # All HTTP calls to the Python backend + Supabase storage
     │   ├── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
+    │   ├── alert.ts                  # Cross-platform alert utility (native Alert on mobile, window.confirm/alert on web)
     │   └── notifications.ts          # Local notification scheduling, permissions, and reminder time management
     │
     └── constants/
@@ -151,7 +154,10 @@ dressify-app/
 ## Screens
 
 ### WelcomeScreen
-The entry screen shown to unauthenticated users. Contains the Dressify logo card (shirt icon on a pink-to-blue gradient), a **Log In** button, a **Sign Up** button, and a Google sign-in circle. Both email flows open modal sheets with form validation. The login modal includes a **Forgot Password** link that verifies the email exists before sending a Supabase password reset link. After successful login or sign-up, the root router checks whether the user has seen the style preferences screen.
+The entry screen shown to unauthenticated users. Contains the Dressify logo card (shirt icon on a pink-to-blue gradient), a **Log In** button, a **Sign Up** button, and a Google sign-in circle. Both email flows open modal sheets with form validation. The sign-up modal validates that the password is at least 8 characters and contains both letters and numbers. The login modal includes a **Forgot Password** link that verifies the email exists before sending a Supabase password reset link — a green inline banner confirms the email was sent (works on both mobile and web, unlike Alert which is silent on web). After successful login or sign-up, the root router checks whether the user has seen the style preferences screen.
+
+### ResetPasswordScreen
+Shown when the user clicks a password recovery link from their email. Displays a gradient lock icon, "Set New Password" title, and two password inputs (new + confirm) with show/hide toggles. Validates the same rules as sign-up (8+ characters, letters and numbers, matching). On submit, authenticates with the stored recovery tokens, updates the password, then signs out — ensuring the user must log in again with the new credentials. After success, displays a confirmation screen with a "Back to Login" button that navigates to the welcome page.
 
 ### StylePreferencesScreen
 A two-step onboarding flow shown once per user after the first login.
@@ -341,17 +347,19 @@ Authentication is handled in `src/context/AuthContext.tsx` and exposed via the `
 **Supported methods:**
 - **Email + password** — `signUp(email, password, name)` creates a Supabase user with email confirmation. `signIn(email, password)` logs in directly.
 - **Google OAuth** — `signInWithGoogle()` uses `expo-auth-session` to generate a redirect URI compatible with both Expo Go (`exp://...`) and production builds (`dressify://`). Opens a browser session via `expo-web-browser`, then extracts `access_token` and `refresh_token` from the redirect URL fragment and calls `supabase.auth.setSession()`.
-- **Forgot password** — `resetPassword(email)` first verifies the email exists via the backend `/auth/check-email` endpoint, then sends a Supabase password reset link. If the email is not registered, a clear error is shown instead of silently sending nothing.
-- **Email confirmation deep links** — `App.tsx` listens for incoming URLs via `expo-linking`. When the URL contains `access_token` + `refresh_token` (e.g. from clicking an email confirmation link), the session is set and the user is routed to the app.
+- **Forgot password** — `resetPassword(email)` first verifies the email exists via the backend `/auth/check-email` endpoint, then sends a Supabase password reset link with `redirectTo` set via `AuthSession.makeRedirectUri()` (returns `exp://` in Expo Go, `dressify://` in production builds, `http://localhost:8081` on web). After sending, a green inline banner confirms "Check your email for a password reset link." If the email is not registered, a clear error is shown instead of silently sending nothing.
+- **Password recovery flow** — when the user clicks the recovery link from their email, `App.tsx` detects `type=recovery` in the URL during bootstrap (via `Linking.getInitialURL()`), stores the tokens without creating a session, clears the URL hash on web, and navigates to `ResetPasswordScreen`. The user enters and confirms a new password; on submit the screen calls `setSession()` → `updateUser({ password })` → `signOut()` in sequence, then shows a success message with a "Back to Login" button. The user must log in again with the new password.
+- **Email confirmation deep links** — `App.tsx` listens for incoming URLs via `expo-linking`. When the URL contains `access_token` + `refresh_token` with `type=signup` (from clicking an email confirmation link), the session is set and the user is routed to the app.
 
 **Session lifecycle in `App.tsx`:**
 1. On mount, `AuthContext` resolves the persisted session from AsyncStorage
 2. `loading` becomes `false` — the bootstrap effect runs
-3. If a user is logged in and has seen style prefs → navigate to `home`
-4. If a user is logged in but hasn't seen prefs → show `StylePreferencesScreen`
-5. If no user → stay on `welcome`
-6. A separate effect watches `user` changes to handle login/logout transitions
-7. On login, wardrobe data is loaded via `/user/bootstrap` (cached data shown instantly while fresh data loads)
+3. Bootstrap first checks the initial URL for a recovery link (`type=recovery`) — if found, stores the tokens (without creating a session) and navigates directly to `ResetPasswordScreen`
+4. If a user is logged in and has seen style prefs → navigate to `home`
+5. If a user is logged in but hasn't seen prefs → show `StylePreferencesScreen`
+6. If no user → stay on `welcome`
+7. A separate effect watches `user` changes to handle login/logout transitions (skipped during active recovery flow via a `recoveryInProgress` ref)
+8. On login, wardrobe data is loaded via `/user/bootstrap` (cached data shown instantly while fresh data loads)
 
 ---
 
@@ -491,7 +499,12 @@ Key Python dependencies:
 
 4. **Database schema** — run `backend/schema.sql` in the Supabase SQL editor to create all required tables (`wardrobe_items`, `saved_outfits`, `favourite_outfits`, `calendar_events`, `user_preferences`). The schema allows multiple calendar events per date (no unique constraint on userId+date); the 2-per-day limit is enforced at the API layer.
 
-5. **Google OAuth** — in your Supabase project, add the Expo redirect URI (`exp://<your-ip>:8081`) to the Google OAuth allowed redirect URLs.
+5. **Google OAuth & Password Recovery** — in your Supabase project under **Authentication → URL Configuration → Redirect URLs**, add:
+   - `exp://**` — for Expo Go (local development)
+   - `dressify://**` — for production builds
+   - `http://localhost:8081` — for web development (password recovery links redirect here)
+   
+   These are required for both Google OAuth and password recovery email redirects.
 
 ### Run the backend
 

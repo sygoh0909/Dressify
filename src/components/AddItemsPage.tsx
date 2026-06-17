@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, Dimensions, ActivityIndicator, Alert, FlatList, Platform, StatusBar,
+  TextInput, Dimensions, ActivityIndicator, FlatList, Platform, StatusBar,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -365,7 +366,7 @@ function BatchReviewScreen({
   const handleSaveAll = async () => {
     const toSave = drafts.filter(d => !d.skip && d.status !== 'saved' && d.name.trim() && d.category);
     if (toSave.length === 0) {
-      Alert.alert('Nothing to save', 'Add a name and category to at least one item.');
+      crossAlert('Nothing to save', 'Add a name and category to at least one item.');
       return;
     }
     setSaving(true);
@@ -393,7 +394,7 @@ function BatchReviewScreen({
     setSaving(false);
     const skipped = drafts.filter(d => d.skip).length;
     const failed  = drafts.filter(d => d.status === 'error').length;
-    Alert.alert(
+    crossAlert(
       'Done!',
       `${saved} item${saved !== 1 ? 's' : ''} added to your wardrobe.${skipped ? ` ${skipped} skipped.` : ''}${failed ? ` ${failed} failed.` : ''}`,
       [{ text: 'Go to Wardrobe', onPress: onDone }],
@@ -650,12 +651,12 @@ function SingleAddPage({
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
       const { status: galStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (galStatus !== 'granted') { Alert.alert('Permission needed', 'Please allow camera or photo library access.'); return; }
+      if (galStatus !== 'granted') { crossAlert('Permission needed', 'Please allow camera or photo library access.'); return; }
       const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
       if (!res.canceled) setImageUri(res.assets[0].uri);
       return;
     }
-    Alert.alert('Update Photo', 'Choose how to add the new photo', [
+    crossAlert('Update Photo', 'Choose how to add the new photo', [
       { text: 'Take Photo', onPress: async () => {
         const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
         if (!res.canceled) setImageUri(res.assets[0].uri);
@@ -674,15 +675,15 @@ function SingleAddPage({
   const handleSave = async () => {
     if (!name.trim() || !category) return;
     if (personDetected) {
-      Alert.alert('Photo not allowed', 'Please upload a photo of the clothing item on its own, without a person wearing it.');
+      crossAlert('Photo not allowed', 'Please upload a photo of the clothing item on its own, without a person wearing it.');
       return;
     }
     if (multiItemDetected) {
-      Alert.alert('Multiple items detected', 'Please upload one clothing item per photo.');
+      crossAlert('Multiple items detected', 'Please upload one clothing item per photo.');
       return;
     }
     if (croppingDetected) {
-      Alert.alert('Item is cropped', 'Please retake the photo so the full garment is visible in the frame.');
+      crossAlert('Item is cropped', 'Please retake the photo so the full garment is visible in the frame.');
       return;
     }
     setSaving(true); setSaveError(null);
@@ -721,7 +722,7 @@ function SingleAddPage({
 
   const handleDelete = () => {
     if (!editItem || !deleteClothingItem) return;
-    Alert.alert(
+    crossAlert(
       'Delete item?',
       `"${editItem.name}" will be permanently removed from your wardrobe along with any related outfits.`,
       [

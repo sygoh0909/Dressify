@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Modal, Pressable, Image, ActivityIndicator, Platform, StatusBar,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, ChevronRight, Plus, Heart, Sparkles, X } from 'lucide-react-native';
@@ -98,11 +99,11 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
       const existingOnDate = prev.filter(x => x.date === targetDate);
       const alreadyExists = existingOnDate.some(x => [...(x.itemIds ?? [])].sort().join(',') === incomingSorted);
       if (alreadyExists) {
-        setTimeout(() => Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
+        setTimeout(() => crossAlert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
         return prev;
       }
       if (existingOnDate.length >= 2) {
-        setTimeout(() => Alert.alert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
+        setTimeout(() => crossAlert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
         return prev;
       }
       return [...prev, { date: targetDate, outfitName: name, outfitType: type, itemIds }];
@@ -142,12 +143,12 @@ export function CalendarPage({ onNavigate, outfitToSchedule, clothingItems = [],
       const alreadyExists = existingOnDate.some(x => [...(x.itemIds ?? [])].sort().join(',') === incomingSorted);
       if (alreadyExists) {
         blocked = true;
-        setTimeout(() => Alert.alert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
+        setTimeout(() => crossAlert('Already scheduled', 'This outfit is already on your calendar for this date.'), 100);
         return prev;
       }
       if (existingOnDate.length >= 2) {
         blocked = true;
-        setTimeout(() => Alert.alert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
+        setTimeout(() => crossAlert('Day is full', 'You can only plan up to 2 outfits per day.'), 100);
         return prev;
       }
       return [...prev, { date, outfitName: outfit.name, outfitType: type, itemIds: outfit.itemIds }];

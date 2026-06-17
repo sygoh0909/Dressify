@@ -146,7 +146,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     // Email exists — send the reset link
-    const { error } = await supabase.auth.resetPasswordForEmail(trimmed);
+    const redirectUrl = AuthSession.makeRedirectUri();
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+      redirectTo: redirectUrl,
+    });
     return { error: error?.message ?? null };
   };
 

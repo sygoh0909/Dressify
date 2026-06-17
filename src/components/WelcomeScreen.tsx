@@ -4,8 +4,9 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
   TextInput, ScrollView, Dimensions,
   KeyboardAvoidingView, Platform, Pressable,
-  ActivityIndicator, Alert,
+  ActivityIndicator,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { X, Mail, Lock, User, Eye, EyeOff } from 'lucide-react-native';
@@ -103,6 +104,7 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
   const [pw, setPw]             = useState('');
   const [busy, setBusy]         = useState(false);
   const [err, setErr]           = useState('');
+  const [resetSent, setResetSent] = useState(false);
 
   const submit = async () => {
     if (!email.trim() || !pw) { setErr('Please fill in all fields'); return; }
@@ -127,11 +129,7 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
     const { error } = await resetPassword(email);
     setBusy(false);
     if (error) { setErr(error); return; }
-    Alert.alert(
-      'Reset link sent',
-      'Check your email for a password reset link.',
-      [{ text: 'OK' }],
-    );
+    setResetSent(true);
   };
 
   return (
@@ -168,6 +166,12 @@ function LoginModal({ visible, onClose, onSuccess, onSwitchSignup, onGoogle }: {
               <Text style={s.dividerTxt}>or with email</Text>
               <View style={s.dividerLine} />
             </View>
+
+            {resetSent && (
+              <View style={s.successBox}>
+                <Text style={s.successTxt}>Check your email for a password reset link.</Text>
+              </View>
+            )}
 
             {!!err && (
               <View style={s.errBox}>
@@ -251,7 +255,7 @@ function SignupModal({ visible, onClose, onSuccess, onSwitchLogin, onGoogle }: {
     setBusy(false);
     if (loginErr) {
       // If auto-login fails (e.g. email confirmation required), fall back
-      Alert.alert(
+      crossAlert(
         'Check your email!',
         'We sent a confirmation link. Click it then come back and log in.',
         [{ text: 'OK', onPress: () => { onClose(); onSwitchLogin(); } }]
@@ -372,7 +376,7 @@ export function WelcomeScreen({ onGetStarted }: Props) {
     const { error } = await signInWithGoogle();
     setGoogleBusy(false);
     if (error && error !== 'Cancelled') {
-      Alert.alert('Google Sign In Failed', error);
+      crossAlert('Google Sign In Failed', error);
     } else if (!error) {
       onGetStarted();
     }
@@ -491,6 +495,8 @@ const s = StyleSheet.create({
   googleTxt: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 15 },
   errBox: { backgroundColor: '#fef2f2', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#fecaca', marginBottom: 14 },
   errTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#dc2626' },
+  successBox: { backgroundColor: '#f0fdf4', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#bbf7d0', marginBottom: 14 },
+  successTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#16a34a' },
   label: { fontSize: 13, color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', marginBottom: 8 },
   iconL: { position: 'absolute', left: 14, top: 15, zIndex: 1 },
   iconR: { position: 'absolute', right: 14, top: 15, zIndex: 1 },

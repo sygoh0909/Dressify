@@ -1,10 +1,11 @@
 // src/components/OutfitRecommendationsSwipe.tsx
 import { useState, useRef, useCallback, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Alert,
+  View, Text, TouchableOpacity, StyleSheet,
   Animated, PanResponder, Dimensions, Modal,
   Pressable, ScrollView, Platform, StatusBar,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -747,7 +748,7 @@ export function OutfitRecommendationsSwipe({
       stateRef.current.liked = next;
       setLiked(next);
       if (isSameFavourite(outfit.itemIds)) {
-        Alert.alert('Already in favourites', 'This outfit combination is already saved to your favourites.');
+        crossAlert('Already in favourites', 'This outfit combination is already saved to your favourites.');
       } else {
         savedFavItemSets.current = [...savedFavItemSets.current, [...outfit.itemIds].sort()];
         addFavourite({ name: outfit.name, itemIds: outfit.itemIds, occasion: outfit.occasion })
@@ -860,11 +861,11 @@ export function OutfitRecommendationsSwipe({
       e => [...e.itemIds].sort().join(',') === sorted,
     );
     if (alreadyOnDate) {
-      Alert.alert('Already scheduled', 'This outfit is already on your calendar for that date.');
+      crossAlert('Already scheduled', 'This outfit is already on your calendar for that date.');
       return;
     }
     if (eventsOnDate.length >= 2) {
-      Alert.alert('Day is full', 'You can only plan up to 2 outfits per day.');
+      crossAlert('Day is full', 'You can only plan up to 2 outfits per day.');
       return;
     }
     savedCalEvents.current = [...savedCalEvents.current, { date: dateKey, itemIds: datePickerOutfit.itemIds }];

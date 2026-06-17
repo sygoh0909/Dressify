@@ -3,8 +3,9 @@ import { useState, useCallback, memo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
   FlatList, Dimensions, Pressable,
-  KeyboardAvoidingView, Platform, TextInput, ScrollView, Alert, StatusBar, Vibration,
+  KeyboardAvoidingView, Platform, TextInput, ScrollView, StatusBar, Vibration,
 } from 'react-native';
+import { crossAlert } from '../services/alert';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -71,7 +72,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   const bulkDelete = () => {
     const count = selectedIds.size;
     if (count === 0) return;
-    Alert.alert(
+    crossAlert(
       `Delete ${count} item${count !== 1 ? 's' : ''}?`,
       'These items will be permanently removed from your wardrobe along with any related outfits.',
       [
@@ -126,7 +127,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
 
   const doDelete = () => {
     if (!selected) return;
-    Alert.alert(
+    crossAlert(
       'Delete item?',
       `"${selected.name}" will be permanently removed from your wardrobe along with any related outfits.`,
       [
@@ -139,7 +140,6 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
         }},
       ],
     );
-    return;
   };
 
   // ── Camera — opens device camera ────────────────────────────
@@ -147,7 +147,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
     setShowAdd(false);
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please allow camera access in your phone settings.');
+      crossAlert('Permission needed', 'Please allow camera access in your phone settings.');
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -164,7 +164,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
     setShowAdd(false);
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please allow photo library access in your phone settings.');
+      crossAlert('Permission needed', 'Please allow photo library access in your phone settings.');
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
