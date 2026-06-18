@@ -2,8 +2,6 @@
 
 A React Native mobile app for managing your wardrobe, building outfits, and planning what to wear. Built with Expo and backed by a Python FastAPI server and Supabase.
 
-> For a detailed page-by-page walkthrough (both technical and non-technical), see [`SYSTEM_EXPLANATION.md`](./SYSTEM_EXPLANATION.md).
-
 ---
 
 ## Table of Contents
@@ -23,7 +21,7 @@ A React Native mobile app for managing your wardrobe, building outfits, and plan
 
 ## Overview
 
-Dressify lets users digitise their wardrobe by photographing clothing items, then uses AI (Gemma 4 via OpenRouter for primary classification + CLIP zero-shot fallback + dual-model background removal with u2net and ISNet-general-use) to automatically detect the category, sub-category, occasion, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
+Dressify lets users digitise their wardrobe by photographing clothing items, then uses AI (NVIDIA Nemotron Nano 12B V2 VL via OpenRouter for primary vision classification + CLIP zero-shot fallback + dual-model background removal with u2net and ISNet-general-use) to automatically detect the category, sub-category, occasion, and colours of each piece. Users can mix and match items on a virtual canvas, get swipeable outfit recommendations personalised by occasion, colour, and style preferences, save outfits to a calendar, and track favourites — all synced to the cloud via Supabase.
 
 ---
 
@@ -32,7 +30,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | Feature | Description |
 |---|---|
 | **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes |
-| **AI item detection** | Gemma 4 31B via OpenRouter (primary) classifies category, sub-category, colours, pattern, and occasion from the image; falls back to local CLIP (openai/clip-vit-base-patch32) zero-shot classification if Gemma is unavailable (rate-limited, no API key, or timeout) |
+| **AI item detection** | NVIDIA Nemotron Nano 12B V2 VL via OpenRouter (primary) classifies category, sub-category, colours, pattern, and occasion from the image; falls back to local CLIP (openai/clip-vit-base-patch32) zero-shot classification if Nemotron is unavailable (rate-limited, no API key, or timeout) |
 | **Image quality checks** | Automatic blur, brightness, exposure, and resolution scoring — low-quality photos are rejected with actionable feedback |
 | **Background removal** | Local rembg with dual-model strategy — u2net runs first (fast), then if sleeves/edges are lost (detected via mask uncertainty + width analysis), retries with ISNet-general-use for better segmentation; if both models fail, the image is rejected with a retake prompt; uses alpha matting for lighter garments and binary mask with hole-filling for dark/patterned garments where alpha matting fails (prevents colour corruption on dark items) |
 | **Person detection** | CLIP-based content classification detects people (including mirror selfies and body shots without visible face) and prompts retake with clothing only |
@@ -79,7 +77,7 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Local persistence** | `@react-native-async-storage/async-storage` for session flags, wardrobe cache, notification settings, and outfit discard history |
 | **Notifications** | `expo-notifications` — local scheduled notifications for outfit reminders (no push server required) |
 | **Safe areas** | `react-native-safe-area-context` — handles device safe area insets for status bar and gesture bar |
-| **AI / detection** | Gemma 4 31B via OpenRouter API (primary clothing classifier); CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) as fallback for zero-shot classification, person detection, and occasion inference; rembg (u2net + ISNet-general-use fallback + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
+| **AI / detection** | NVIDIA Nemotron Nano 12B V2 VL via OpenRouter API (primary vision clothing classifier); CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) as fallback for zero-shot classification, person detection, and occasion inference; rembg (u2net + ISNet-general-use fallback + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
 | **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network); serialized ML inference with threading lock for batch stability |
 | **Image display** | `expo-image` with memory + disk caching for fast wardrobe loading |
 | **Image picking** | `expo-image-picker` — camera and gallery, single and multi-select |
@@ -473,8 +471,8 @@ pip install -r requirements.txt
 
 Key Python dependencies:
 - `fastapi` + `uvicorn` — HTTP server
-- `httpx` — async HTTP client used to call OpenRouter (Gemma) API
-- `transformers` + `torch` — CLIP ViT-B/32 for zero-shot classification, person detection, and occasion inference (fallback when Gemma is unavailable)
+- `httpx` — async HTTP client used to call OpenRouter (Nemotron) API
+- `transformers` + `torch` — CLIP ViT-B/32 for zero-shot classification, person detection, and occasion inference (fallback when Nemotron is unavailable)
 - `rembg` + `pymatting` + `scipy` — dual-model background removal (u2net default + ISNet-general-use fallback for low-contrast garments); alpha matting for light garments, binary mask with hole-filling for dark/patterned garments; rejects images where both models fail
 - `Pillow` + `numpy` — image processing, colour extraction
 - `onnxruntime` — ONNX inference for rembg
@@ -495,7 +493,7 @@ Key Python dependencies:
    SUPABASE_KEY=<your-service-role-key>
    OPENROUTER_API_KEY=<your-openrouter-key>   # optional but recommended — get a free key at openrouter.ai
    ```
-   If `OPENROUTER_API_KEY` is not set, the backend falls back to local CLIP classification automatically.
+   If `OPENROUTER_API_KEY` is not set, the backend falls back to local CLIP classification automatically. The primary model used is NVIDIA Nemotron Nano 12B V2 VL (free tier on OpenRouter).
 
 4. **Database schema** — run `backend/schema.sql` in the Supabase SQL editor to create all required tables (`wardrobe_items`, `saved_outfits`, `favourite_outfits`, `calendar_events`, `user_preferences`). The schema allows multiple calendar events per date (no unique constraint on userId+date); the 2-per-day limit is enforced at the API layer.
 
