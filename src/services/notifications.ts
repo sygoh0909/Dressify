@@ -1,23 +1,30 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 
 const NOTIF_ENABLED_KEY = 'dressify_notif_enabled';
 const NOTIF_HOUR_KEY = 'dressify_notif_hour';
 const NOTIF_MINUTE_KEY = 'dressify_notif_minute';
 const NOTIF_IDS_KEY = 'dressify_notif_ids';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+// setNotificationHandler is not supported in Expo Go (SDK 53+)
+const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+if (!isExpoGo) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 export async function requestPermissions(): Promise<boolean> {
+  if (isExpoGo) return false;
   const { status: existing } = await Notifications.getPermissionsAsync();
   if (existing === 'granted') return true;
   const { status } = await Notifications.requestPermissionsAsync();
@@ -139,11 +146,10 @@ export async function cancelAllReminders(): Promise<void> {
 }
 
 export async function setupAndroidChannel(): Promise<void> {
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('outfit-reminders', {
-      name: 'Outfit Reminders',
-      importance: Notifications.AndroidImportance.HIGH,
-      sound: 'default',
-    });
-  }
+  if (isExpoGo || Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync('outfit-reminders', {
+    name: 'Outfit Reminders',
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'default',
+  });
 }

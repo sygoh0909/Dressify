@@ -1,8 +1,18 @@
-import { registerRootComponent } from 'expo';
+// Patch console before any imports so expo-notifications Expo Go warnings are suppressed
+const _origError = console.error.bind(console);
+const _origWarn  = console.warn.bind(console);
+console.error = (...args: any[]) => {
+  if (typeof args[0] === 'string' && args[0].includes('expo-notifications')) return;
+  _origError(...args);
+};
+console.warn = (...args: any[]) => {
+  if (typeof args[0] === 'string' && args[0].includes('expo-notifications')) return;
+  _origWarn(...args);
+};
 
-import App from './App';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { registerRootComponent } = require('expo');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { default: App } = require('./App');
 
-// registerRootComponent calls AppRegistry.registerComponent('main', () => App);
-// It also ensures that whether you load the app in Expo Go or in a native build,
-// the environment is set up appropriately
 registerRootComponent(App);

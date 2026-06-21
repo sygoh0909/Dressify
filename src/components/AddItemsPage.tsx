@@ -54,11 +54,13 @@ async function analyzeImage(imageUri: string, retries = 3): Promise<{
     (formData as any).append('file', { uri: imageUri, type: 'image/jpeg', name: 'clothing.jpg' } as any);
   }
 
+  // Mobile (Android/iOS) gets a longer timeout — fetch over LAN is slower than browser
+  const timeoutMs = Platform.OS === 'web' ? 90000 : 150000;
   let lastError: any;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 90000);
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch(`${API_BASE_URL}/scan/add-and-analyze`, {
         method: 'POST', headers, body: formData, signal: controller.signal,
       });
@@ -296,9 +298,10 @@ function BatchReviewScreen({
   const [saving, setSaving] = useState(false);
   const [saveProgress, setSaveProgress] = useState(0);
 
-  // Analyse images in controlled batches (max 2 concurrent) to avoid overloading backend
+  // Analyse images sequentially on mobile (Android fetch aborts under concurrent load),
+  // 2 concurrent on web where the network stack handles it fine
   useEffect(() => {
-    const CONCURRENCY = 2;
+    const CONCURRENCY = Platform.OS === 'web' ? 2 : 1;
     let cancelled = false;
 
     async function processQueue() {

@@ -4,6 +4,8 @@ import { crossAlert } from './src/services/alert';
 
 LogBox.ignoreLogs([
   'expo-notifications',
+  '`expo-notifications` functionality is not fully supported in Expo Go',
+  'Android Push notifications (remote notifications) functionality provided by expo-notifications was removed',
 ]);
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
