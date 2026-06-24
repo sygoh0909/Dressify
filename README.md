@@ -16,6 +16,7 @@ A React Native mobile app for managing your wardrobe, building outfits, and plan
 - [Data Model](#data-model)
 - [Constants & Configuration](#constants--configuration)
 - [Getting Started](#getting-started)
+- [EAS Build (Cloud Builds)](#eas-build-cloud-builds)
 
 ---
 
@@ -96,6 +97,7 @@ dressify-app/
 ├── index.ts                         # Entry point (registerRootComponent)
 ├── metro.config.js                  # Metro config — disables ESM for @supabase packages
 ├── app.json                         # Expo config — bundle ID, scheme, permissions, icons
+├── eas.json                         # EAS Build profiles (development, preview, production)
 ├── SYSTEM_EXPLANATION.md            # Detailed page-by-page system walkthrough (technical + non-technical)
 ├── assets/
 │   ├── icon.png                     # App icon — shirt silhouette on pink-blue gradient card
@@ -138,6 +140,7 @@ dressify-app/
     │
     ├── services/
     │   ├── supabase.ts               # Supabase client (URL, anon key, AsyncStorage session)
+    │   ├── env.ts                    # Backend URL config (toggle between local IP and ngrok)
     │   ├── api.ts                    # All HTTP calls to the Python backend + Supabase storage
     │   ├── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
     │   ├── alert.ts                  # Cross-platform alert utility (native Alert on mobile, window.confirm/alert on web)
@@ -482,10 +485,17 @@ Key Python dependencies:
 
 1. **Supabase** — the project URL and anon key are already set in `src/services/supabase.ts`. To use your own project, replace `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 
-2. **Backend URL** — open `src/services/api.ts` and update `API_BASE_URL` to the IP address of the machine running the Python server:
+2. **Backend URL** — open `src/services/env.ts` and set `API_URL` to either your local IP or an ngrok URL:
    ```typescript
-   export const API_BASE_URL = 'http://<your-local-ip>:8000';
+   const ENV = {
+     // Local development (your machine's IP)
+     API_URL: 'http://<your-local-ip>:8000',
+
+     // Ngrok (uncomment when sharing or building remotely)
+     // API_URL: 'https://<your-subdomain>.ngrok-free.app',
+   };
    ```
+   `src/services/api.ts` imports from `env.ts` automatically — no need to edit `api.ts` directly.
 
 3. **Backend environment** — copy `backend/.env.example` to `backend/.env` and fill in:
    ```
@@ -573,10 +583,54 @@ npm run start:clean
 > - `API_BASE_URL` in `src/services/api.ts` matches your machine's current local IP
 > - No firewall is blocking port 8000 on your machine
 
+---
+
+### EAS Build (Cloud Builds)
+
+The project is configured with [EAS Build](https://docs.expo.dev/build/introduction/) for building standalone APKs and app bundles in the cloud — no local Android SDK or Xcode required.
+
+**Build profiles** (defined in `eas.json`):
+
+| Profile | Purpose | Distribution |
+|---|---|---|
+| `development` | Dev client build with debugging tools | Internal (direct install) |
+| `preview` | Testable APK/IPA without dev tools | Internal (direct install) |
+| `production` | Store-ready build with auto-incrementing version | Play Store / App Store |
+
+**Build locally via CLI:**
+
+```bash
+# Install EAS CLI
+npm install -g eas-cli
+
+# Log in to your Expo account
+eas login
+
+# Build a preview APK for Android
+eas build --platform android --profile preview
+
+# Build for production
+eas build --platform android --profile production
+```
+
+**Build from GitHub (no local machine needed):**
+
+1. Push your code to GitHub
+2. Go to [expo.dev](https://expo.dev) → your project → **Project Settings** → **GitHub**
+3. Install the Expo GitHub App and link your repository
+4. Once linked, you can trigger builds from the Expo dashboard
+5. Optionally enable **auto-builds** to trigger on every push to a branch (e.g. `main`)
+
+> **Note:** For cloud builds, the backend must be accessible from the internet (not `localhost`). Use an ngrok URL in `src/services/env.ts` so the built app can reach your backend.
+
+---
+
 ### Folder-level config
 
 | File | Purpose |
 |---|---|
 | `metro.config.js` | Sets `unstable_enablePackageExports: false` to force CommonJS builds of `@supabase` packages and avoid "Cannot call a class as a function" errors on Android |
 | `app.json` | Expo app config — bundle ID, scheme (`dressify://`), permissions, icon paths |
+| `eas.json` | EAS Build profiles — `development` (dev client), `preview` (internal APK), `production` (store build with auto-increment) |
+| `src/services/env.ts` | Backend URL toggle — switch between local IP and ngrok without editing `api.ts` |
 | `backend/schema.sql` | Run once in Supabase SQL editor to create all tables; includes migration statements safe to re-run |
