@@ -1,8 +1,9 @@
 // src/services/api.ts
 import { supabase } from './supabase';
 import * as FileSystem from 'expo-file-system/legacy';
+import ENV from './env';
 
-export const API_BASE_URL = 'http://192.168.68.114:8000'; // Python backend
+export const API_BASE_URL = ENV.API_URL;
 
 // ── Auth header helpers ─────────────────────────────────────────
 async function authHeaders(): Promise<Record<string, string>> {

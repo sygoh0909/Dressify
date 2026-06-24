@@ -14,7 +14,10 @@
     "scheme": "dressify",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.yourname.dressify"
+      "bundleIdentifier": "com.yourname.dressify",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -36,6 +39,9 @@
             "DEFAULT"
           ]
         }
+      ],
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -58,6 +64,11 @@
           "sounds": []
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "40a75c00-1f1a-496b-ac26-1de9de6c2b81"
+      }
+    }
   }
 }
