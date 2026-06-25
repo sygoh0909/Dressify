@@ -59,10 +59,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // ── Email Sign Up ──────────────────────────────────────────
   const signUp = async (email: string, password: string, name: string) => {
+    const redirectUrl = AuthSession.makeRedirectUri();
     const { data, error } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(),
       password,
-      options: { data: { full_name: name } },
+      options: { data: { full_name: name }, emailRedirectTo: redirectUrl },
     });
     if (error) return { error: error.message };
     // Supabase returns a user with identities=[] when email is already registered

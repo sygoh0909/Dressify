@@ -259,6 +259,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
           columnWrapperStyle={s.row}
           contentContainerStyle={s.grid}
           showsVerticalScrollIndicator={false}
+          scrollEnabled={visible.length > 2}
           extraData={selectMode ? [...selectedIds].join(',') : ''}
           removeClippedSubviews={true}
           maxToRenderPerBatch={8}

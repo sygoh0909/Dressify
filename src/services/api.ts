@@ -13,6 +13,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   return {
     'Content-Type': 'application/json',
     'x-user-id': userId,
+    'ngrok-skip-browser-warning': '1',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
@@ -145,8 +146,9 @@ export async function uploadClothingImage(imageUri: string): Promise<string> {
     base64 = await FileSystem.readAsStringAsync(imageUri, {
       encoding: 'base64' as any,
     });
-    ext = imageUri.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-    mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+    const uriExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
+    ext = uriExt === 'png' ? 'png' : uriExt === 'heic' || uriExt === 'heif' ? 'heic' : 'jpg';
+    mime = ext === 'png' ? 'image/png' : ext === 'heic' ? 'image/heic' : 'image/jpeg';
   }
 
   const path = `${userId}/${Date.now()}.${ext}`;

@@ -148,31 +148,37 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
 
         {/* Bottom CTA */}
         <View style={s.bottomBar}>
-          {step === 2 && (
-            <TouchableOpacity onPress={() => setStep(1)} style={s.backBtn}>
-              <Text style={s.backBtnTxt}>← Back</Text>
-            </TouchableOpacity>
-          )}
+          <View style={s.ctaRow}>
+            {step === 2 && (
+              <TouchableOpacity onPress={() => setStep(1)} style={s.backBtn}>
+                <Text style={s.backBtnTxt}>← Back</Text>
+              </TouchableOpacity>
+            )}
 
-          <TouchableOpacity
-            onPress={() => step === 1 ? setStep(2) : handleFinish()}
-            disabled={!canContinue || saving}
-            style={{ flex: 1 }}
-            activeOpacity={0.85}
-          >
-            <LinearGradient
-              colors={canContinue ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
-              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-              style={s.ctaBtn}
+            <TouchableOpacity
+              onPress={() => step === 1 ? setStep(2) : handleFinish()}
+              disabled={!canContinue || saving}
+              style={{ flex: 1 }}
+              activeOpacity={0.85}
             >
-              {saving ? (
-                <ActivityIndicator color="white" />
-              ) : (
-                <Text style={[s.ctaBtnTxt, !canContinue && { color: '#9ca3af' }]}>
-                  {step === 1 ? 'Continue →' : 'Start My Style Journey'}
-                </Text>
-              )}
-            </LinearGradient>
+              <LinearGradient
+                colors={canContinue ? ['#f8c0c8', '#a8d8ea'] : ['#e5e7eb', '#e5e7eb']}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                style={s.ctaBtn}
+              >
+                {saving ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text style={[s.ctaBtnTxt, !canContinue && { color: '#9ca3af' }]}>
+                    {step === 1 ? 'Continue →' : 'Start My Style Journey'}
+                  </Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity onPress={onComplete} style={s.skipBtn} activeOpacity={0.7}>
+            <Text style={s.skipBtnTxt}>Skip for now</Text>
           </TouchableOpacity>
         </View>
 
@@ -222,13 +228,16 @@ const s = StyleSheet.create({
   colorCheckInner: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   bottomBar: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
-    flexDirection: 'row', gap: 12,
+    alignItems: 'center', gap: 10,
     backgroundColor: 'white', paddingHorizontal: 24, paddingTop: 16, paddingBottom: 36,
     borderTopWidth: 1, borderTopColor: '#f3f4f6',
     shadowColor: '#000', shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 10,
   },
+  ctaRow: { flexDirection: 'row', gap: 12, width: '100%' },
   backBtn: { paddingHorizontal: 20, justifyContent: 'center' },
   backBtnTxt: { fontFamily: 'PlusJakartaSans_600SemiBold', color: '#5c474a', fontSize: 15, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   ctaBtn: { height: 56, borderRadius: 100, alignItems: 'center', justifyContent: 'center', shadowColor: '#f8c0c8', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12, elevation: 6 },
   ctaBtnTxt: { color: 'white', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
+  skipBtn: { paddingVertical: 4 },
+  skipBtnTxt: { fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14, color: '#9ca3af' },
 });

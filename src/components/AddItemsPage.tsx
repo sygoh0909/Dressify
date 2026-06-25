@@ -34,6 +34,7 @@ async function _authHeaders(): Promise<Record<string, string>> {
   const token  = data.session?.access_token || '';
   return {
     'x-user-id': userId,
+    'ngrok-skip-browser-warning': '1',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
@@ -51,7 +52,10 @@ async function analyzeImage(imageUri: string, retries = 3): Promise<{
     const blob = await fetch(imageUri).then(r => r.blob());
     formData.append('file', blob, 'clothing.jpg');
   } else {
-    (formData as any).append('file', { uri: imageUri, type: 'image/jpeg', name: 'clothing.jpg' } as any);
+    const ext = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
+    const mimeType = ext === 'heic' || ext === 'heif' ? 'image/heic' : 'image/jpeg';
+    const fileName = `clothing.${ext === 'heic' || ext === 'heif' ? 'heic' : 'jpg'}`;
+    (formData as any).append('file', { uri: imageUri, type: mimeType, name: fileName } as any);
   }
 
   // Mobile (Android/iOS) gets a longer timeout — fetch over LAN is slower than browser

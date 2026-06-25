@@ -9,6 +9,12 @@ import threading
 
 from auth import get_user_id
 
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+except ImportError:
+    pass
+
 router = APIRouter()
 
 # Serialize heavy ML operations to prevent OOM under concurrent batch requests
@@ -20,10 +26,13 @@ _inference_lock = threading.Lock()
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _check_image_quality(image_bytes: bytes) -> dict:
-    from PIL import Image
+    from PIL import Image, UnidentifiedImageError
     import numpy as np
 
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    except (UnidentifiedImageError, Exception):
+        return {"ok": False, "score": 0, "issues": ["Unsupported image format. Please upload a JPEG or PNG photo."]}
     arr = np.array(img)
     issues = []
 
@@ -345,19 +354,19 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
     left_coverage   = opaque[:, :edge_cols].sum() / (h * edge_cols)
     right_coverage  = opaque[:, -edge_cols:].sum() / (h * edge_cols)
 
-    if top_coverage > 0.45:
+    if top_coverage > 0.70:
         return False, (
             "The top of the garment appears to be cut off. "
             "Please step back and make sure the full item is visible in the frame."
         )
 
-    if bottom_coverage > 0.45:
+    if bottom_coverage > 0.70:
         # Short/wide garments (vests, crop tops) naturally fill more vertical
         # space after bg removal. Check aspect ratio: if garment is short
         # (wider than tall), allow higher bottom coverage before flagging.
         rows_any = np.any(opaque, axis=1)
         cols_any = np.any(opaque, axis=0)
-        crop_threshold = 0.60
+        crop_threshold = 0.85
         if rows_any.any() and cols_any.any():
             r_min = int(np.argmax(rows_any))
             r_max = int(h - 1 - np.argmax(rows_any[::-1]))
@@ -367,20 +376,20 @@ def _check_garment_visibility(image_bytes: bytes) -> tuple[bool, str]:
             g_w = c_max - c_min
             aspect = g_h / max(g_w, 1)
             if aspect < 1.2:
-                crop_threshold = 0.85
+                crop_threshold = 0.95
         if bottom_coverage > crop_threshold:
             return False, (
                 "The bottom of the garment appears to be cut off. "
                 "Please step back and make sure the full item is visible in the frame."
             )
 
-    if left_coverage > 0.50:
+    if left_coverage > 0.70:
         return False, (
             "The left side of the garment appears to be cut off. "
             "Please step back and centre the item in the frame."
         )
 
-    if right_coverage > 0.50:
+    if right_coverage > 0.70:
         return False, (
             "The right side of the garment appears to be cut off. "
             "Please step back and centre the item in the frame."
@@ -2552,9 +2561,12 @@ async def remove_bg_from_url(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not fetch image: {exc}")
 
+    import traceback as _tb
     try:
         processed = _remove_background(image_bytes)
     except Exception as exc:
+        print(f"[ERROR] remove-bg-from-url failed: {exc}")
+        _tb.print_exc()
         raise HTTPException(status_code=500, detail=f"Background removal failed: {exc}")
 
     if processed is None:

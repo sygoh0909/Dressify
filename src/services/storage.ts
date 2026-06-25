@@ -1,6 +1,7 @@
 // src/services/storage.ts
 // Simple AsyncStorage helpers for persisting first-time flags
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getUserPreferences } from './api';
 
 const KEYS = {
   HAS_ONBOARDED:  'dressify_has_onboarded',
@@ -13,7 +14,14 @@ const stylePrefsKey = (userId: string) => `dressify_has_seen_style_prefs_${userI
 export async function hasSeenStylePrefs(userId: string): Promise<boolean> {
   try {
     const val = await AsyncStorage.getItem(stylePrefsKey(userId));
-    return val === 'true';
+    if (val === 'true') return true;
+    // No local flag — check server for existing preferences
+    const prefs = await getUserPreferences();
+    if (prefs.styles?.length > 0 || prefs.colors?.length > 0) {
+      await AsyncStorage.setItem(stylePrefsKey(userId), 'true');
+      return true;
+    }
+    return false;
   } catch { return false; }
 }
 
