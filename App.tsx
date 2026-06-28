@@ -41,7 +41,6 @@ import { WardrobePage } from './src/components/WardrobePage';
 import { OutfitRecommendationsSwipe } from './src/components/OutfitRecommendationsSwipe';
 import { CalendarPage } from './src/components/CalendarPage';
 import { ProfilePage } from './src/components/ProfilePage';
-import { ScanPage } from './src/components/ScanPage';
 import { AddItemsPage } from './src/components/AddItemsPage';
 import { ResetPasswordScreen } from './src/components/ResetPasswordScreen';
 
@@ -400,8 +399,6 @@ function AppInner() {
         savedOutfits={savedOutfits} onSavedOutfitsChange={setSavedOutfits}
         favOutfits={favOutfits} onFavOutfitsChange={setFavOutfits}
       />;
-    case 'scan':
-      return <ScanPage onNavigate={nav} />;
     case 'add-items':
       return (
         <AddItemsPage

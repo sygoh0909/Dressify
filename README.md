@@ -125,8 +125,7 @@ dressify-app/
     ├── components/
     │   ├── WelcomeScreen.tsx         # Landing page — login, sign-up, Google auth modals
     │   ├── StylePreferencesScreen.tsx # First-login onboarding — style type + colour palette
-    │   ├── HomePage.tsx              # Main feed — wardrobe grid, item detail, add/edit/delete
-    │   ├── ScanPage.tsx              # Camera / gallery entry point for adding new items
+    │   ├── HomePage.tsx              # Main feed — wardrobe grid, item detail, add/edit/delete, add-items popup
     │   ├── AddItemsPage.tsx          # Single item add/edit + batch review screen
     │   ├── WardrobePage.tsx          # Mix & Match canvas with draggable outfit builder
     │   ├── OutfitRecommendationsSwipe.tsx  # Swipeable outfit cards with scoring & filters
@@ -171,20 +170,13 @@ A two-step onboarding flow shown once per user after the first login.
 Progress is tracked with a gradient progress bar. Completion is stored per-user in AsyncStorage via `markStylePrefsSeen(userId)` so it never shows again for that user on that device. Preferences are also saved to Supabase for server-side persistence.
 
 ### HomePage
-The main screen after login. Shows a grid of all wardrobe items with search and category filtering. Tapping an item opens a detail sheet showing the image, category, colours, occasions, and options to edit or delete. A floating `+` button opens an action sheet with three add options:
-- **Take Photo** — opens the camera
-- **Upload from Gallery** — opens the gallery (multi-select enabled; 2+ photos go to batch mode)
-- **Add Manually** — navigates to `AddItemsPage` with no image
+The main screen after login. Shows a grid of all wardrobe items with search and category filtering. Tapping an item opens a detail sheet showing the image, category, colours, occasions, and options to edit or delete. A floating `+` button opens an add-items popup with two options:
+- **Take Photo** — opens the camera (single item)
+- **Upload from Gallery** — opens the gallery with multi-select enabled (select 1 photo for single mode, 2–20 for batch mode)
+
+All paths route to `AddItemsPage` with either `imageUri` (single) or `batchImageUris` (multiple). Other screens (Mix & Match, Outfit Recommendations) redirect to this page with the popup auto-opened when the wardrobe is empty.
 
 Supports bulk delete mode via an edit icon in the header — deleting items cascades to remove related outfits, favourites, and calendar events after user confirmation.
-
-### ScanPage
-A dedicated screen for adding new clothing items. Offers three buttons:
-- **Take Photo** — camera, single item
-- **Upload from Gallery** — single item with cropping
-- **Batch Upload** — multi-select up to 20 photos
-
-All paths route to `AddItemsPage` with either `imageUri` (single) or `batchImageUris` (multiple).
 
 ### AddItemsPage
 Handles both adding and editing a single item, and the batch review flow.
