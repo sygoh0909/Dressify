@@ -377,7 +377,8 @@ function AppInner() {
         // redirect to home/prefs once the auth state resolves.
       }} />;
     case 'home':
-      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} bulkDeleteItems={bulkDeleteItems} favIds={favIds} onFavsChange={setFavIds} />;
+    case 'home:add':
+      return <HomePage onNavigate={nav} clothingItems={items} updateClothingItem={updateItem} deleteClothingItem={deleteItem} bulkDeleteItems={bulkDeleteItems} favIds={favIds} onFavsChange={setFavIds} autoShowAdd={page === 'home:add'} />;
     case 'wardrobe':
       return <WardrobePage onNavigate={nav} clothingItems={items} persistedItemIds={wardrobeCanvas} onCanvasChange={setWardrobeCanvas} bgRemovedCache={bgRemovedCache} onBgRemovedCache={setBgRemovedCache} savedOutfits={savedOutfits} favOutfits={favOutfits} onSavedOutfitsChange={setSavedOutfits} />;
     case 'outfits':

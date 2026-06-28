@@ -30,10 +30,11 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 
 | Feature | Description |
 |---|---|
-| **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes |
+| **Wardrobe management** | Add, edit, delete clothing items with photo, category, colours, occasions, and notes; rotate photos before saving if they appear sideways |
 | **AI item detection** | NVIDIA Nemotron Nano 12B V2 VL via OpenRouter (primary) classifies category, sub-category, colours, pattern, and occasion from the image; falls back to local CLIP (openai/clip-vit-base-patch32) zero-shot classification if Nemotron is unavailable (rate-limited, no API key, or timeout) |
 | **Image quality checks** | Automatic blur, brightness, exposure, and resolution scoring — low-quality photos are rejected with actionable feedback |
 | **Background removal** | Local rembg with dual-model strategy — u2net runs first (fast), then if sleeves/edges are lost (detected via mask uncertainty + width analysis), retries with ISNet-general-use for better segmentation; if both models fail, the image is rejected with a retake prompt; uses alpha matting for lighter garments and binary mask with hole-filling for dark/patterned garments where alpha matting fails (prevents colour corruption on dark items) |
+| **HEIC/HEIF support** | iPhone HEIC photos are accepted natively — backend uses `pillow-heif` to decode them before processing; frontend detects the extension and sets the correct MIME type so the file is sent correctly |
 | **Person detection** | CLIP-based content classification detects people (including mirror selfies and body shots without visible face) and prompts retake with clothing only |
 | **Non-clothing object rejection** | CLIP detects food, electronics, furniture, animals, and random objects — only accepts clothing photos |
 | **Multi-item detection** | Multi-strategy detection catches when multiple garments are in one photo: (1) horizontal alpha gap analysis on bg-removed image, (2) connected component analysis via scipy, (3) width constriction detection, (4) colour split analysis between upper/lower halves, (5) original-image background gap and coverage constriction detection for same-colour items (e.g. black shirt + black shorts on a light surface); skips false positives on legitimate one-piece garments like overalls |
@@ -53,11 +54,11 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Formality matching** | Subtype-level formality scores (0–4 scale) ensure outfit pieces are at compatible dress levels |
 | **Outfit calendar** | Schedule up to 2 outfits per day on any date (past or future); colour-coded labels distinguish Mix & Match (blue) from Recommendation (pink); optimistic UI updates for instant feedback; plans persist to Supabase and reload on app restart; "Upcoming Outfits" shows the next 5 planned dates from today onwards |
 | **Favourites** | Heart outfits from the swipe screen; they persist to Supabase as favourite outfits |
-| **Profile** | Display name, avatar (camera roll photo synced to Supabase metadata), wardrobe stats, editable name/email/password |
+| **Profile** | Display name, avatar (uploaded to Supabase Storage, URL synced to both auth metadata and `user_profiles` table), wardrobe stats, editable name/email/password |
 | **Style preferences (Profile)** | View and edit style types and colour palettes directly from Profile > Preferences without re-running onboarding |
 | **Help & Support** | In-app FAQ accordion with 8 common questions, plus a feedback form with category selection (General / Bug Report / Feature Request) |
 | **Authentication** | Email/password sign-up & login (password must be at least 8 characters and include both letters and numbers), Google OAuth, forgot password with email recovery link and dedicated "Set New Password" screen, email confirmation deep links |
-| **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) — per-user via AsyncStorage |
+| **Onboarding** | First-login style preferences screen (style type + colour palette, 2 steps) with a **Skip for now** button — per-user via AsyncStorage; also checks Supabase for existing preferences so returning users on a new device are not shown onboarding again |
 | **Bootstrap endpoint** | Single `/user/bootstrap` API call loads wardrobe items, saved outfits, and favourites at once for fast app startup |
 | **Cross-platform alerts** | All confirmation dialogs and error messages use a `crossAlert` utility that renders native `Alert.alert` on mobile and `window.confirm`/`window.alert` on web — ensuring dialogs are never silently swallowed |
 | **Offline-ready caching** | Wardrobe data cached in AsyncStorage for instant display; fresh data loaded in background |
@@ -79,9 +80,10 @@ Dressify lets users digitise their wardrobe by photographing clothing items, the
 | **Notifications** | `expo-notifications` — local scheduled notifications for outfit reminders (no push server required) |
 | **Safe areas** | `react-native-safe-area-context` — handles device safe area insets for status bar and gesture bar |
 | **AI / detection** | NVIDIA Nemotron Nano 12B V2 VL via OpenRouter API (primary vision clothing classifier); CLIP ViT-B/32 (Hugging Face `transformers` + PyTorch) as fallback for zero-shot classification, person detection, and occasion inference; rembg (u2net + ISNet-general-use fallback + alpha matting) for background removal; NumPy/Pillow/colorsys for HSV-aware colour extraction |
-| **Backend** | Python FastAPI server at `API_BASE_URL` (runs locally on the same network); serialized ML inference with threading lock for batch stability |
+| **Backend** | Python FastAPI server — URL configured in `src/services/env.ts` (local IP for same-network, ngrok for remote/cross-network); serialized ML inference with threading lock for batch stability |
 | **Image display** | `expo-image` with memory + disk caching for fast wardrobe loading |
 | **Image picking** | `expo-image-picker` — camera and gallery, single and multi-select |
+| **Image rotation** | `expo-image-manipulator` — rotate photos 90° at a time before saving; handles local files, data URIs (bg-removed PNGs), and remote URLs; preserves transparency |
 | **Performance** | `expo-image` with memory+disk caching replaces React Native Image; FlatList virtualization with `removeClippedSubviews`, `windowSize=5`, `maxToRenderPerBatch=8`; backend downscales images to 1024px before rembg processing |
 | **Fonts** | Plus Jakarta Sans (400, 500, 600, 700) via `@expo-google-fonts` |
 | **Icons** | `lucide-react-native` |
@@ -144,7 +146,8 @@ dressify-app/
     │   ├── api.ts                    # All HTTP calls to the Python backend + Supabase storage
     │   ├── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
     │   ├── alert.ts                  # Cross-platform alert utility (native Alert on mobile, window.confirm/alert on web)
-    │   └── notifications.ts          # Local notification scheduling, permissions, and reminder time management
+    │   ├── notifications.ts          # Local notification scheduling, permissions, and reminder time management
+    │   └── rotateImage.ts            # Image rotation utility — handles data URIs, local files, and remote URLs; rotates via expo-image-manipulator preserving PNG transparency
     │
     └── constants/
         └── wardrobe.ts               # Categories, sub-categories, colours, occasions, sample data
@@ -201,7 +204,7 @@ Handles both adding and editing a single item, and the batch review flow.
 
 If the backend detects a person, multiple items, or poor visibility, a specific friendly message is shown with a **Retake** button prompting the user to correct the issue.
 
-The user can manually fill in or correct any field. Save uploads the bg-removed image to Supabase Storage and writes the item to the database.
+The user can manually fill in or correct any field. A **rotate button** (bottom-left of the image preview) allows rotating the photo 90° clockwise — useful when gallery photos appear sideways. The rotate button is greyed out while background removal is in progress; once complete, rotation is applied directly to the bg-removed PNG (preserving transparency) via `expo-image-manipulator` before upload. When editing an existing item, the remote image is downloaded, rotated, and re-uploaded. Save uploads the bg-removed image to Supabase Storage and writes the item to the database.
 
 **Batch mode** (`BatchReviewScreen`) — shows a scrollable list of cards, one per photo. Images are analysed with controlled concurrency (2 at a time) to avoid overloading the backend. Each card shows a thumbnail, detected name/category (editable), and can be expanded to adjust sub-category, colours, and more. Items can be skipped. "Save All" saves each ready item sequentially with progress feedback.
 
@@ -214,6 +217,7 @@ A drag-and-drop outfit canvas. The top half is a dashed-border canvas where clot
 - Items on the canvas are freely draggable
 - Background-removed URIs are cached in `App.tsx` so navigating away and back does not re-fetch
 - Smart suggestion pills appear below the canvas (e.g. "Add shoes" after placing a top)
+- If the wardrobe is empty for a category, an "Add clothes" button navigates to the Home page with the add-items popup auto-opened
 - The Save button opens a modal to name and save the outfit to Supabase
 - The Schedule button routes to `CalendarPage` with the current outfit pre-filled
 
@@ -228,6 +232,8 @@ A Tinder-style outfit recommendation screen. Outfits are built client-side by a 
 - Discard history penalty (−5 per previous discard of same combo, max −20 — nudges rejected outfits lower without eliminating them)
 
 **Dress + outerwear rule** — when a Dress is the main piece, Vests are excluded from outerwear pairing (only Jackets, Coats, Blazers, etc. are allowed) to avoid awkward combinations.
+
+A wardrobe item count banner at the top navigates to the Home page (with add-items popup) if the user needs more items.
 
 **Filter phase** — choose an occasion, style, and/or colour palette before generating. All filters are optional — if nothing is selected, saved user preferences (from profile/onboarding) are used for soft scoring (+25 style match, +20 colour match):
 - **Occasion filter** (Casual, Formal, Party, Date Night, Workout) — applies garment-type exclusion rules:
@@ -252,7 +258,7 @@ A monthly calendar view for planning outfits. Tapping a date highlights it and s
 Calendar plans are persisted to Supabase (`calendar_events` table) and reloaded on app restart — plans survive closing and reopening the app. An "Upcoming Outfits" list shows the next 5 planned dates from today onwards. Users can schedule outfits to any date (past or future). Outfits routed in from other screens (e.g. from recommendations or Mix & Match) are automatically scheduled to the selected date with optimistic UI updates — the outfit appears immediately while the backend save happens in the background. When notifications are enabled, a local reminder is scheduled for each planned day at the user's chosen time and cancelled when an outfit is removed.
 
 ### ProfilePage
-Shows the user's avatar, display name, and email. The avatar is tappable — picking a new photo from the camera roll updates it locally and saves it to Supabase user metadata so it persists across sessions.
+Shows the user's avatar, display name, and email. The avatar is tappable — picking a new photo uploads it to Supabase Storage and saves the public URL to both Supabase Auth user metadata and the `user_profiles` table so it persists across sessions and devices. A **settings icon** in the top-right corner shows a "more settings coming soon" alert (placeholder).
 
 Three stat cards show wardrobe item count, saved outfit count, and favourite count. Tapping Outfits or Favourites opens a list modal with view-detail and delete options.
 
@@ -261,8 +267,8 @@ Three stat cards show wardrobe item count, saved outfit count, and favourite cou
 - **Notifications** — toggle switch enables local outfit reminders; when enabled, a time picker modal lets users set their preferred reminder time (hour + minute in 5-min increments); reminders are scheduled via `expo-notifications` for each planned calendar day at the chosen time; settings persist in AsyncStorage
 
 **Account section:**
-- **Edit Profile** — modal with display name, email, and password change (requires current password verification)
-- **Privacy** — placeholder
+- **Edit Profile** — modal with display name, email, and password change (requires current password verification); changes are saved to both Supabase Auth metadata and the `user_profiles` table
+- **Privacy & Terms** — shows a "coming soon" alert (placeholder for future privacy policy and T&Cs)
 
 **Support section:**
 - **Help & Support** — bottom sheet with FAQ accordion (8 questions) + feedback form
@@ -277,7 +283,7 @@ A **Log Out** button at the bottom triggers a confirmation alert. Logout clears 
 
 All communication with the Python backend and Supabase.
 
-**Backend base URL**: configured as `API_BASE_URL` (default `http://192.168.68.114:8000`). Change this to match the machine running the Python server.
+**Backend base URL**: configured via `src/services/env.ts` — set `API_URL` to your machine's local IP (same-network) or an ngrok URL (different networks). See the **Configure** section in Getting Started for details.
 
 | Function | Method | Endpoint | Description |
 |---|---|---|---|
@@ -477,6 +483,7 @@ Key Python dependencies:
 - `httpx` — async HTTP client used to call OpenRouter (Nemotron) API
 - `transformers` + `torch` — CLIP ViT-B/32 for zero-shot classification, person detection, and occasion inference (fallback when Nemotron is unavailable)
 - `rembg` + `pymatting` + `scipy` — dual-model background removal (u2net default + ISNet-general-use fallback for low-contrast garments); alpha matting for light garments, binary mask with hole-filling for dark/patterned garments; rejects images where both models fail
+- `pillow-heif` — optional; enables HEIC/HEIF image decoding (iPhone photos); gracefully skipped if not installed
 - `Pillow` + `numpy` — image processing, colour extraction
 - `onnxruntime` — ONNX inference for rembg
 - `supabase` — database access
@@ -485,17 +492,56 @@ Key Python dependencies:
 
 1. **Supabase** — the project URL and anon key are already set in `src/services/supabase.ts`. To use your own project, replace `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 
-2. **Backend URL** — open `src/services/env.ts` and set `API_URL` to either your local IP or an ngrok URL:
-   ```typescript
-   const ENV = {
-     // Local development (your machine's IP)
-     API_URL: 'http://<your-local-ip>:8000',
+2. **Backend URL** — open `src/services/env.ts` and set `API_URL` to your backend address. This is the **only file you need to edit** when switching between networks — `api.ts` reads from it automatically.
 
-     // Ngrok (uncomment when sharing or building remotely)
+   ```typescript
+   // src/services/env.ts
+
+   const ENV = {
+     // ── Same Wi-Fi network (phone + computer on the same router) ──
+     API_URL: 'http://192.168.x.x:8000',   // replace with your machine's local IP
+
+     // ── Different network / sharing with others ──
      // API_URL: 'https://<your-subdomain>.ngrok-free.app',
    };
+
+   export default ENV;
    ```
-   `src/services/api.ts` imports from `env.ts` automatically — no need to edit `api.ts` directly.
+
+   **Finding your local IP:**
+   ```
+   Windows:  ipconfig              → look for "IPv4 Address" under your Wi-Fi adapter
+   macOS:    ipconfig getifaddr en0
+   Linux:    hostname -I
+   ```
+   Your IP typically looks like `192.168.x.x` or `10.0.0.x`. It changes when you join a different network, so update `env.ts` whenever you switch Wi-Fi.
+
+   **Using ngrok (different networks or remote testing):**
+
+   ngrok tunnels your local backend to a public HTTPS URL, so the app can reach it from any network — useful when your phone is on mobile data, or you're sharing the app with others.
+
+   ```bash
+   # 1. Install ngrok from https://ngrok.com/download (or via npm)
+   npm install -g ngrok
+
+   # 2. Start your backend first
+   cd backend
+   uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+   # 3. In a separate terminal, expose port 8000
+   ngrok http 8000
+   ```
+
+   ngrok prints a forwarding URL like `https://xxxx-xx-xx-xx-xx.ngrok-free.app`. Copy that URL and paste it into `env.ts`:
+
+   ```typescript
+   const ENV = {
+     // API_URL: 'http://192.168.x.x:8000',   // comment out local IP
+     API_URL: 'https://xxxx-xx-xx-xx-xx.ngrok-free.app',
+   };
+   ```
+
+   > **Note:** Free ngrok URLs change every time you restart ngrok. Update `env.ts` with the new URL each session. The app already sends `ngrok-skip-browser-warning: 1` in all requests so ngrok's browser interstitial page never interferes.
 
 3. **Backend environment** — copy `backend/.env.example` to `backend/.env` and fill in:
    ```
@@ -523,13 +569,7 @@ cd backend
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-The server starts at `http://0.0.0.0:8000`. Find your machine's local IP address (e.g. `192.168.x.x`) and make sure `API_BASE_URL` in `src/services/api.ts` matches it:
-
-```
-Windows:  ipconfig         → look for "IPv4 Address"
-macOS:    ipconfig getifaddr en0
-Linux:    hostname -I
-```
+The server starts at `http://0.0.0.0:8000`. Make sure `API_URL` in `src/services/env.ts` points to your machine's local IP (see the **Configure** section above for how to find it).
 
 Verify it's reachable from your phone by opening `http://<your-ip>:8000/docs` in the phone's browser — you should see the FastAPI Swagger UI.
 
@@ -578,10 +618,11 @@ npx expo start --ios
 npm run start:clean
 ```
 
-> **Note:** If the app cannot connect to the backend, check that:
+> **Tip:** If the app cannot connect to the backend, check that:
 > - Your phone and computer are on the same Wi-Fi network
-> - `API_BASE_URL` in `src/services/api.ts` matches your machine's current local IP
+> - `API_URL` in `src/services/env.ts` matches your machine's current local IP
 > - No firewall is blocking port 8000 on your machine
+> - If you're on a different network or mobile data, use ngrok instead (see **Configure** above)
 
 ---
 
@@ -621,7 +662,7 @@ eas build --platform android --profile production
 4. Once linked, you can trigger builds from the Expo dashboard
 5. Optionally enable **auto-builds** to trigger on every push to a branch (e.g. `main`)
 
-> **Note:** For cloud builds, the backend must be accessible from the internet (not `localhost`). Use an ngrok URL in `src/services/env.ts` so the built app can reach your backend.
+> **Note:** For cloud builds, the backend must be accessible from the internet. Set an ngrok URL in `src/services/env.ts` before building — `http://192.168.x.x` addresses are unreachable from a device not on your local network.
 
 ---
 

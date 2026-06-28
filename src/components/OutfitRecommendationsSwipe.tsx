@@ -950,7 +950,7 @@ export function OutfitRecommendationsSwipe({
           </View>
 
           <TouchableOpacity
-            onPress={() => onNavigate('scan')}
+            onPress={() => onNavigate('home:add')}
             style={[s.photoBanner, hasEnoughItems ? s.photoBannerOk : s.photoBannerMissing]}
             activeOpacity={0.8}
           >

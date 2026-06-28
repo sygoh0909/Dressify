@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   deleteSavedOutfit, deleteFavourite,
   getUserPreferences, saveUserPreferences,
+  uploadClothingImage,
 } from '../services/api';
 import type { SavedOutfit, UserPreferences } from '../services/api';
 import {
@@ -78,7 +79,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
   const faqs = [
     {
       q: 'How do I add clothing items to my wardrobe?',
-      a: 'Tap the "+" button on the Home page, then choose to take a photo, upload from your gallery, or add manually. You can also select up to 20 photos at once for batch upload. Our AI automatically detects the category, sub-category, occasion, and colours — you can review and edit before saving.',
+      a: 'Tap the "+" button on the Home page, then choose to take a photo, upload from your gallery, or add manually. You can also select up to 20 photos at once for batch upload. Our AI automatically detects the category, sub-category, occasion, and colours — you can review and edit before saving. If the photo appears sideways, use the rotate button (bottom-left of the image preview) to correct it before saving.',
     },
     {
       q: 'Why was my photo rejected?',
@@ -244,10 +245,19 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
     if (!result.canceled) {
       const uri = result.assets[0].uri;
       setProfilePicUri(uri);
-      // Persist to Supabase user metadata
+      // Upload to Supabase Storage and persist the public URL to user metadata + user_profiles
       try {
+        const publicUrl = await uploadClothingImage(uri);
         const { supabase } = await import('../services/supabase');
-        await supabase.auth.updateUser({ data: { avatar_url: uri } });
+        await supabase.auth.updateUser({ data: { avatar_url: publicUrl } });
+        const userId = user?.id;
+        if (userId) {
+          await supabase.from('user_profiles').upsert({
+            id: userId,
+            avatar_url: publicUrl,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'id' });
+        }
       } catch {}
     }
   };
@@ -293,6 +303,17 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
         setProfileSaveMsg(error.message);
         setSavingProfile(false);
         return;
+      }
+      // Sync to user_profiles table
+      const userId = user?.id;
+      if (userId) {
+        const profileUpdate: Record<string, string> = {
+          id: userId,
+          full_name: editName.trim(),
+          updated_at: new Date().toISOString(),
+        };
+        if (updates.email) profileUpdate.email = updates.email;
+        await supabase.from('user_profiles').upsert(profileUpdate, { onConflict: 'id' });
       }
       setDisplayNameOverride(editName.trim());
       setShowEditProfile(false);
@@ -341,7 +362,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
         <View style={s.header}>
           <View style={{ width: 36, height: 36 }} />
           <Text style={s.headerTitle}>Profile</Text>
-          <TouchableOpacity style={s.iconBtn} hitSlop={8}>
+          <TouchableOpacity style={s.iconBtn} hitSlop={8} onPress={() => crossAlert('More Settings', 'More settings coming soon!')}>
             <Settings size={20} color="#374151" />
           </TouchableOpacity>
         </View>
@@ -431,13 +452,13 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
                 </View>
                 <Text style={s.chevron}>›</Text>
               </TouchableOpacity>
-              <View style={[s.settingsRow, s.settingsBorder]}>
+              <TouchableOpacity style={[s.settingsRow, s.settingsBorder]} activeOpacity={0.7} onPress={() => crossAlert('Privacy & Terms', 'Privacy policy and terms & conditions coming soon!')}>
                 <View style={s.settingsLeft}>
                   <View style={s.settingsIconWrap}><Lock size={18} color="#6b7280" /></View>
-                  <Text style={s.settingsLabel}>Privacy</Text>
+                  <Text style={s.settingsLabel}>Privacy & Terms</Text>
                 </View>
                 <Text style={s.chevron}>›</Text>
-              </View>
+              </TouchableOpacity>
             </View>
           </View>
 

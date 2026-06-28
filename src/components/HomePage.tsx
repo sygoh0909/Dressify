@@ -30,6 +30,7 @@ interface Props {
   bulkDeleteItems: (ids: string[]) => Promise<void>;
   favIds: string[];
   onFavsChange: (ids: string[]) => void;
+  autoShowAdd?: boolean;
 }
 
 const ALL_CATS  = ['All', 'Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'];
@@ -38,7 +39,7 @@ const EDIT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'];
 const emojiFor = (cat: string) =>
   ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Jumpsuits: '🩱', Outerwear: '🧥' }[cat] ?? '👗');
 
-export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, bulkDeleteItems, favIds, onFavsChange }: Props) {
+export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, bulkDeleteItems, favIds, onFavsChange, autoShowAdd }: Props) {
   const [cat, setCat]   = useState('All');
   const [query, setQuery] = useState('');
 
@@ -88,7 +89,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
   };
 
   // Modals
-  const [showAdd, setShowAdd]           = useState(false);
+  const [showAdd, setShowAdd]           = useState(autoShowAdd ?? false);
   const [selected, setSelected]         = useState<ClothingItem | null>(null);
   const [editing, setEditing]           = useState(false);
   const [delConfirm, setDelConfirm]     = useState(false);

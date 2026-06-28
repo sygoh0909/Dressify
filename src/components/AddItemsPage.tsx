@@ -7,9 +7,10 @@ import { crossAlert } from '../services/alert';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown, ChevronUp } from 'lucide-react-native';
+import { ArrowLeft, Check, Sparkles, AlertCircle, RefreshCw, Trash2, ChevronDown, ChevronUp, RotateCw } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { API_BASE_URL, uploadClothingImage, removeBgFromUrl } from '../services/api';
+import { rotateImageUri } from '../services/rotateImage';
 import { supabase } from '../services/supabase';
 import { CATEGORIES, SUB_CATEGORIES, COLORS, OUTFIT_OCCASIONS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
@@ -545,6 +546,7 @@ function SingleAddPage({
   const [detectedStyles, setDetectedStyles] = useState<string[]>(editItem?.styles ?? []);
   const [notes, setNotes]             = useState(editItem?.notes ?? '');
   const [imageUri, setImageUri]       = useState(initialImageUri || editItem?.image || '');
+  const [rotation, setRotation]       = useState(0);
   const [bgRemovedUri, setBgRemovedUri] = useState<string | null>(null); // null = not done yet
   const [bgRemoving, setBgRemoving]   = useState(false);
   const [saved, setSaved]             = useState(false);
@@ -660,17 +662,17 @@ function SingleAddPage({
       const { status: galStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (galStatus !== 'granted') { crossAlert('Permission needed', 'Please allow camera or photo library access.'); return; }
       const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
-      if (!res.canceled) setImageUri(res.assets[0].uri);
+      if (!res.canceled) { setImageUri(res.assets[0].uri); setRotation(0); }
       return;
     }
     crossAlert('Update Photo', 'Choose how to add the new photo', [
       { text: 'Take Photo', onPress: async () => {
         const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
-        if (!res.canceled) setImageUri(res.assets[0].uri);
+        if (!res.canceled) { setImageUri(res.assets[0].uri); setRotation(0); }
       }},
       { text: 'Choose from Gallery', onPress: async () => {
         const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.85 });
-        if (!res.canceled) setImageUri(res.assets[0].uri);
+        if (!res.canceled) { setImageUri(res.assets[0].uri); setRotation(0); }
       }},
       { text: 'Cancel', style: 'cancel' },
     ]);
@@ -697,13 +699,14 @@ function SingleAddPage({
     try {
       let imageUrl = imageUri;
       if (imageUri && !imageUri.startsWith('http')) {
-        if (bgRemovedUri) {
-          // bg already removed eagerly — re-upload the processed data URI
-          imageUrl = await uploadClothingImage(bgRemovedUri);
-        } else {
-          // bg removal failed or still in progress — upload original
-          imageUrl = await uploadClothingImage(imageUri);
+        let uriToUpload = bgRemovedUri || imageUri;
+        if (rotation !== 0) {
+          uriToUpload = await rotateImageUri(uriToUpload, rotation);
         }
+        imageUrl = await uploadClothingImage(uriToUpload);
+      } else if (imageUri.startsWith('http') && rotation !== 0) {
+        const rotatedUri = await rotateImageUri(imageUri, rotation);
+        imageUrl = await uploadClothingImage(rotatedUri);
       }
       const itemData = {
         name: name.trim(), category,
@@ -765,7 +768,10 @@ function SingleAddPage({
 
           {imageUri ? (
             <View style={s.imgPreview}>
-              <Image source={imageUri} style={StyleSheet.absoluteFill} contentFit="contain" />
+              <Image source={imageUri} style={[StyleSheet.absoluteFill, { transform: [{ rotate: `${rotation}deg` }] }]} contentFit="contain" />
+              <TouchableOpacity style={[s.rotateBtn, bgRemoving && { opacity: 0.4 }]} onPress={() => !bgRemoving && setRotation(r => (r + 90) % 360)} activeOpacity={0.8} disabled={bgRemoving}>
+                <RotateCw size={13} color="white" />
+              </TouchableOpacity>
               <TouchableOpacity style={s.retakeBtn} onPress={handleRetakePhoto} activeOpacity={0.8}>
                 <RefreshCw size={13} color="white" />
                 <Text style={s.retakeBtnTxt}>Change Photo</Text>
@@ -1088,6 +1094,12 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 10,
   },
   imgLoadingTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_600SemiBold', color: 'white' },
+  rotateBtn: {
+    position: 'absolute', bottom: 10, left: 10,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 100,
+    width: 32, height: 32,
+  },
   retakeBtn: {
     position: 'absolute', bottom: 10, right: 10,
     flexDirection: 'row', alignItems: 'center', gap: 4,

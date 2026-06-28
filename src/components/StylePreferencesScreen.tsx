@@ -69,7 +69,7 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
           <Text style={s.progressTxt}>Step {step} of 2</Text>
         </View>
 
-        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
           {/* Header */}
           <View style={s.headerArea}>
             <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.iconBox}>
@@ -143,7 +143,7 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
             </View>
           )}
 
-          <View style={{ height: 120 }} />
+          <View style={{ height: 160 }} />
         </ScrollView>
 
         {/* Bottom CTA */}
@@ -203,7 +203,7 @@ const s = StyleSheet.create({
   styleGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
   styleCardWrap: { width: CARD_W },
   styleCard: {
-    padding: 14, borderRadius: 16, backgroundColor: 'white', minHeight: 110,
+    padding: 14, borderRadius: 16, backgroundColor: 'white', height: 130, overflow: 'hidden',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2,
     borderWidth: 2, borderColor: 'transparent',
   },

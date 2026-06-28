@@ -534,7 +534,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
                 <Shirt size={36} color="#f8c0c8" />
                 <Text style={styles.emptyGridTitle}>No {selectedCat} yet</Text>
                 <Text style={styles.emptyGridSub}>Add items to your wardrobe first!</Text>
-                <TouchableOpacity onPress={() => onNavigate('scan')} activeOpacity={0.85}>
+                <TouchableOpacity onPress={() => onNavigate('home:add')} activeOpacity={0.85}>
                   <LinearGradient colors={['#f8c0c8', '#a8d8ea']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.addBtn}>
                     <Text style={styles.addBtnTxt}>+ Add clothes</Text>
                   </LinearGradient>
