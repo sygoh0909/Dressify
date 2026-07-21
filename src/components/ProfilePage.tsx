@@ -4,6 +4,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Switch, Modal, Pressable, TextInput,
   KeyboardAvoidingView, Platform, Image, StatusBar,
+  useWindowDimensions,
 } from 'react-native';
 import { crossAlert } from '../services/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -37,6 +38,7 @@ interface ProfilePageProps {
 }
 
 export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], savedOutfits = [], onSavedOutfitsChange, favOutfits = [], onFavOutfitsChange }: ProfilePageProps) {
+  const { width: winWidth } = useWindowDimensions();
   const { user, signOut } = useAuth();
 
   const saved = savedOutfits;
@@ -313,7 +315,12 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
           updated_at: new Date().toISOString(),
         };
         if (updates.email) profileUpdate.email = updates.email;
-        await supabase.from('user_profiles').upsert(profileUpdate, { onConflict: 'id' });
+        const { error: upsertErr } = await supabase.from('user_profiles').upsert(profileUpdate, { onConflict: 'id' });
+        if (upsertErr) {
+          setProfileSaveMsg(upsertErr.message);
+          setSavingProfile(false);
+          return;
+        }
       }
       setDisplayNameOverride(editName.trim());
       setShowEditProfile(false);
@@ -924,7 +931,7 @@ export function ProfilePage({ onNavigate, clothingItems = [], favIds = [], saved
                         key={opt.id}
                         onPress={() => togglePrefColor(opt.id)}
                         activeOpacity={0.8}
-                        style={[s.prefPaletteCard, active && s.prefPaletteCardActive]}
+                        style={[s.prefPaletteCard, { width: (winWidth - 48 - 10) / 2 }, active && s.prefPaletteCardActive]}
                       >
                         <View style={s.prefSwatchRow}>
                           {opt.colors.map((c, i) => (
@@ -1143,9 +1150,9 @@ const s = StyleSheet.create({
   prefChipTxtActive: { fontFamily: 'PlusJakartaSans_700Bold', color: '#5c474a' },
   prefPaletteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   prefPaletteCard: {
-    width: '47%', padding: 12, borderRadius: 14, backgroundColor: '#f9fafb',
+    padding: 12, borderRadius: 14, backgroundColor: '#f9fafb',
     borderWidth: 1.5, borderColor: 'transparent',
-  } as any,
+  },
   prefPaletteCardActive: { borderColor: '#f8c0c8', backgroundColor: '#fff8fa' },
   prefSwatchRow: { flexDirection: 'row', gap: 5, marginBottom: 8 },
   prefSwatch: { width: 20, height: 20, borderRadius: 10 },

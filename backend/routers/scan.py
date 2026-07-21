@@ -2171,9 +2171,9 @@ def _classify_and_occasions(image_bytes: bytes, original_bytes: bytes | None = N
     return (category, sub_category, occasions)
 
 
-def _classify_with_gemma(image_bytes: bytes) -> dict | None:
+def _classify_with_nemotron(image_bytes: bytes) -> dict | None:
     """
-    Use Gemma via OpenRouter to classify clothing from the image.
+    Use Nemotron (nvidia/nemotron-nano-12b-v2-vl) via OpenRouter to classify clothing from the image.
     Returns a dict with category, subCategory, colors, occasions, pattern, styles
     or None if OpenRouter is unavailable or the API key is not set.
     """
@@ -2233,14 +2233,14 @@ Rules:
         )
 
         if resp.status_code == 429:
-            print("[DEBUG] Gemma rate-limited, falling back to CLIP")
+            print("[DEBUG] Nemotron rate-limited, falling back to CLIP")
             return None
         if resp.status_code != 200:
-            print(f"[DEBUG] Gemma/OpenRouter error: status={resp.status_code}, body={resp.text[:200]}")
+            print(f"[DEBUG] Nemotron/OpenRouter error: status={resp.status_code}, body={resp.text[:200]}")
             return None
 
         response_text = resp.json()["choices"][0]["message"]["content"]
-        print(f"[DEBUG] Gemma raw response: {response_text[:200]}")
+        print(f"[DEBUG] Nemotron raw response: {response_text[:200]}")
 
         # Extract JSON from response (handle markdown code blocks)
         json_str = response_text.strip()
@@ -2255,34 +2255,34 @@ Rules:
             json_str = json_str[start:end]
 
         result = json.loads(json_str)
-        print(f"[DEBUG] Gemma parsed: category={result.get('category')}, sub={result.get('subCategory')}, colors={result.get('colors')}")
+        print(f"[DEBUG] Nemotron parsed: category={result.get('category')}, sub={result.get('subCategory')}, colors={result.get('colors')}")
         return result
 
     except httpx.TimeoutException:
-        print("[DEBUG] Gemma/OpenRouter timed out, falling back to CLIP")
+        print("[DEBUG] Nemotron/OpenRouter timed out, falling back to CLIP")
         return None
     except json.JSONDecodeError as e:
-        print(f"[DEBUG] Gemma parse error: {e}")
+        print(f"[DEBUG] Nemotron parse error: {e}")
         return None
     except Exception as e:
-        print(f"[DEBUG] Gemma unexpected error: {e}")
+        print(f"[DEBUG] Nemotron unexpected error: {e}")
         return None
 
 
 def _analyze_clothing(image_bytes: bytes, original_bytes: bytes | None = None) -> dict:
-    # Try Gemma (OpenRouter) first, fall back to CLIP if unavailable
-    _gemma_src = original_bytes if original_bytes else image_bytes
-    gemma_result = _classify_with_gemma(_gemma_src)
+    # Try Nemotron (OpenRouter) first, fall back to CLIP if unavailable
+    _nemotron_src = original_bytes if original_bytes else image_bytes
+    nemotron_result = _classify_with_nemotron(_nemotron_src)
 
-    if gemma_result and gemma_result.get("multipleItems"):
+    if nemotron_result and nemotron_result.get("multipleItems"):
         return {"__multi_item__": True}
 
-    if gemma_result and gemma_result.get("category"):
-        category = gemma_result.get("category", "")
-        sub_category = gemma_result.get("subCategory", "")
-        colors = gemma_result.get("colors", [])
-        pattern = gemma_result.get("pattern", "Solid")
-        occasions = gemma_result.get("occasions", ["Casual"])
+    if nemotron_result and nemotron_result.get("category"):
+        category = nemotron_result.get("category", "")
+        sub_category = nemotron_result.get("subCategory", "")
+        colors = nemotron_result.get("colors", [])
+        pattern = nemotron_result.get("pattern", "Solid")
+        occasions = nemotron_result.get("occasions", ["Casual"])
         styles = _infer_styles(sub_category, colors)
     else:
         # Fallback to CLIP-based classification
@@ -2645,9 +2645,9 @@ async def add_and_analyze(
         # 4. Always tight-crop for CLIP classification (matches original behavior)
         classification_bytes = _tight_crop(processed_bytes)
 
-        # Try Gemma (OpenRouter) first, fall back to CLIP
-        gemma_result = _classify_with_gemma(image_bytes)
-        if gemma_result and gemma_result.get("multipleItems"):
+        # Try Nemotron (OpenRouter) first, fall back to CLIP
+        nemotron_result = _classify_with_nemotron(image_bytes)
+        if nemotron_result and nemotron_result.get("multipleItems"):
             return {
                 "success": True,
                 "quality": quality,
@@ -2659,11 +2659,11 @@ async def add_and_analyze(
                 ),
             }
 
-        if gemma_result and gemma_result.get("category"):
-            category = gemma_result.get("category", "")
-            sub_category = gemma_result.get("subCategory", "")
-            colors = gemma_result.get("colors", [])
-            occasions = gemma_result.get("occasions", ["Casual"])
+        if nemotron_result and nemotron_result.get("category"):
+            category = nemotron_result.get("category", "")
+            sub_category = nemotron_result.get("subCategory", "")
+            colors = nemotron_result.get("colors", [])
+            occasions = nemotron_result.get("occasions", ["Casual"])
         else:
             colors = _extract_colors(classification_bytes, n=3)
             category, sub_category, occasions = _classify_and_occasions(classification_bytes, original_bytes=image_bytes)

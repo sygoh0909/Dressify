@@ -3,7 +3,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Modal, Pressable, Dimensions,
+  Modal, Pressable, useWindowDimensions,
   TextInput, ActivityIndicator, PanResponder, Animated, Platform, StatusBar,
 } from 'react-native';
 import { crossAlert } from '../services/alert';
@@ -16,7 +16,6 @@ import { saveOutfit, removeBgFromUrl } from '../services/api';
 import type { SavedOutfit } from '../services/api';
 import type { ClothingItem } from '../../App';
 
-const { width } = Dimensions.get('window');
 
 const MONTH_LONG = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAY_LABELS = ['Su','Mo','Tu','We','Th','Fr','Sa'];
@@ -123,8 +122,6 @@ const sdp = StyleSheet.create({
 });
 
 const CANVAS_H = 340;
-const CANVAS_W = width - 32;
-const CARD_W   = (width - 52) / 3;
 
 const CATS = ['Tops', 'Bottoms', 'Dresses', 'Jumpsuits', 'Outerwear'] as const;
 type Cat = typeof CATS[number];
@@ -243,6 +240,9 @@ function DraggableItem({
 
 // ── Main component ─────────────────────────────────────────────
 export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [], onCanvasChange, bgRemovedCache = {}, onBgRemovedCache, savedOutfits = [], favOutfits = [], onSavedOutfitsChange }: WardrobePageProps) {
+  const { width } = useWindowDimensions();
+  const CANVAS_W = width - 32;
+  const CARD_W   = (width - 52) / 3;
   const [selectedCat, setSelectedCat] = useState<Cat>('Tops');
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [showSave, setShowSave]       = useState(false);
@@ -548,7 +548,7 @@ export function WardrobePage({ onNavigate, clothingItems, persistedItemIds = [],
                     <TouchableOpacity
                       key={item.id}
                       onPress={() => onCanvas ? removeItem(CAT_SLOT[item.category]) : addItem(item)}
-                      style={[styles.garmentCard, onCanvas && styles.garmentCardSel]}
+                      style={[styles.garmentCard, { width: CARD_W }, onCanvas && styles.garmentCardSel]}
                       activeOpacity={0.82}
                     >
                       <View style={styles.garmentImgWrap}>
@@ -752,7 +752,7 @@ const styles = StyleSheet.create({
   gridSection: { paddingHorizontal: 14, paddingTop: 14 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   garmentCard: {
-    width: CARD_W, backgroundColor: 'white', borderRadius: 16,
+    backgroundColor: 'white', borderRadius: 16,
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6, elevation: 3,
     borderWidth: 2.5, borderColor: 'transparent',
   },

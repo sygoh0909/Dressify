@@ -2,7 +2,7 @@
 import { useState, useCallback, memo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
-  FlatList, Dimensions, Pressable,
+  FlatList, Pressable, useWindowDimensions,
   KeyboardAvoidingView, Platform, TextInput, ScrollView, StatusBar, Vibration,
 } from 'react-native';
 import { crossAlert } from '../services/alert';
@@ -12,9 +12,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Search, Plus, Camera, Upload, X, Edit2, Trash2, Check } from 'lucide-react-native';
 import { BottomNavigation } from './BottomNavigation';
 import * as ImagePicker from 'expo-image-picker';
-
-const { width } = Dimensions.get('window');
-const CARD = (width - 48) / 2;
 
 interface ClothingItem {
   id: string; name: string; category: string;
@@ -40,6 +37,8 @@ const emojiFor = (cat: string) =>
   ({ Tops: '👕', Bottoms: '👖', Dresses: '👗', Jumpsuits: '🩱', Outerwear: '🧥' }[cat] ?? '👗');
 
 export function HomePage({ onNavigate, clothingItems, updateClothingItem, deleteClothingItem, bulkDeleteItems, favIds, onFavsChange, autoShowAdd }: Props) {
+  const { width } = useWindowDimensions();
+  const CARD = (width - 48) / 2;
   const [cat, setCat]   = useState('All');
   const [query, setQuery] = useState('');
 
@@ -270,7 +269,7 @@ export function HomePage({ onNavigate, clothingItems, updateClothingItem, delete
             const isSelected = selectMode && selectedIds.has(item.id);
             return (
               <TouchableOpacity
-                style={[s.card, isSelected && s.cardSelected]}
+                style={[s.card, { width: CARD }, isSelected && s.cardSelected]}
                 onPress={() => openItem(item)}
                 onLongPress={() => !selectMode && enterSelectMode(item.id)}
                 activeOpacity={0.88}
@@ -515,7 +514,7 @@ const s = StyleSheet.create({
   grid: { paddingHorizontal: 16, paddingBottom: 140 },
   row: { gap: 16, marginBottom: 16 },
   card: {
-    width: CARD, backgroundColor: 'white', borderRadius: 18, overflow: 'hidden',
+    backgroundColor: 'white', borderRadius: 18, overflow: 'hidden',
     borderWidth: 2, borderColor: 'transparent',
     shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 4,
   },

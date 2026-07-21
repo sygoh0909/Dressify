@@ -1,11 +1,9 @@
 import { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Dimensions, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Sparkles } from 'lucide-react-native';
 import { saveUserPreferences } from '../services/api';
-
-const { width } = Dimensions.get('window');
 
 interface StylePreferencesScreenProps {
   onComplete: () => void;
@@ -30,6 +28,8 @@ const colorOptions = [
 ];
 
 export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenProps) {
+  const { width } = useWindowDimensions();
+  const CARD_W = (width - 48 - 12) / 2;
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [selectedColors, setSelectedColors] = useState<string[]>([]);
   const [step, setStep] = useState<1 | 2>(1);
@@ -91,7 +91,7 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
               {styleOptions.map(opt => {
                 const active = selectedStyles.includes(opt.id);
                 return (
-                  <TouchableOpacity key={opt.id} onPress={() => toggleStyle(opt.id)} style={s.styleCardWrap} activeOpacity={0.85}>
+                  <TouchableOpacity key={opt.id} onPress={() => toggleStyle(opt.id)} style={[s.styleCardWrap, { width: CARD_W }]} activeOpacity={0.85}>
                     {active ? (
                       <LinearGradient colors={['#fde8ed', '#e8f5fb']} style={[s.styleCard, s.styleCardActive]}>
                         <Text style={s.styleEmoji}>{opt.emoji}</Text>
@@ -120,7 +120,7 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
               {colorOptions.map(opt => {
                 const active = selectedColors.includes(opt.id);
                 return (
-                  <TouchableOpacity key={opt.id} onPress={() => toggleColor(opt.id)} style={s.colorCardWrap} activeOpacity={0.85}>
+                  <TouchableOpacity key={opt.id} onPress={() => toggleColor(opt.id)} style={[s.colorCardWrap, { width: CARD_W }]} activeOpacity={0.85}>
                     <View style={[s.colorCard, active && s.colorCardActive]}>
                       {/* colour swatches */}
                       <View style={s.swatchRow}>
@@ -187,8 +187,6 @@ export function StylePreferencesScreen({ onComplete }: StylePreferencesScreenPro
   );
 }
 
-const CARD_W = (width - 48 - 12) / 2;
-
 const s = StyleSheet.create({
   root: { flex: 1 },
   progressWrap: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8, gap: 6 },
@@ -201,7 +199,7 @@ const s = StyleSheet.create({
   title: { fontSize: 26, fontFamily: 'PlusJakartaSans_700Bold', color: '#5c474a', textAlign: 'center' },
   subtitle: { fontSize: 15, fontFamily: 'PlusJakartaSans_400Regular', color: '#8b7b7e', textAlign: 'center', paddingHorizontal: 20 },
   styleGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
-  styleCardWrap: { width: CARD_W },
+  styleCardWrap: {},
   styleCard: {
     padding: 14, borderRadius: 16, backgroundColor: 'white', height: 130, overflow: 'hidden',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2,
@@ -214,7 +212,7 @@ const s = StyleSheet.create({
   checkCircle: { position: 'absolute', top: 10, right: 10 },
   checkCircleInner: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   colorGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
-  colorCardWrap: { width: CARD_W },
+  colorCardWrap: {},
   colorCard: {
     padding: 14, borderRadius: 16, backgroundColor: 'white', position: 'relative',
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2,
