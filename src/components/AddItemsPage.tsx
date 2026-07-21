@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, Dimensions, ActivityIndicator, FlatList, Platform, StatusBar,
+  TextInput, ActivityIndicator, FlatList, Platform, StatusBar, useWindowDimensions,
 } from 'react-native';
 import { crossAlert } from '../services/alert';
 import { Image } from 'expo-image';
@@ -15,7 +15,6 @@ import { supabase } from '../services/supabase';
 import { CATEGORIES, SUB_CATEGORIES, COLORS, OUTFIT_OCCASIONS } from '../constants/wardrobe';
 import type { ClothingItem } from '../../App';
 
-const { width } = Dimensions.get('window');
 
 interface AddItemsPageProps {
   onNavigate: (page: string, data?: any) => void;
@@ -120,6 +119,7 @@ function BatchCard({
   onChange: (patch: Partial<BatchDraft>) => void;
   onToggleSkip: () => void;
 }) {
+  const { width } = useWindowDimensions();
   const toggle = (arr: string[], val: string) =>
     arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val];
 
@@ -536,6 +536,7 @@ function SingleAddPage({
   initialImageUri,
   editItem,
 }: Omit<AddItemsPageProps, 'batchImageUris'>) {
+  const { width } = useWindowDimensions();
   const isEdit = !!editItem;
 
   const [name, setName]               = useState(editItem?.name ?? '');
@@ -1043,7 +1044,7 @@ const bc = StyleSheet.create({
   chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 100, backgroundColor: '#f3f4f6', justifyContent: 'center', alignItems: 'center' },
   chipTxt: { fontSize: 12, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
-  colorBtnWrap: { alignItems: 'center', gap: 3, width: (width - 80) / 7 },
+  colorBtnWrap: { alignItems: 'center', gap: 3, flexBasis: '14.28%' },
   colorCircle: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   colorCircleActive: { borderWidth: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 },
   colorLabel: { fontSize: 8, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', textAlign: 'center' },
@@ -1120,7 +1121,7 @@ const s = StyleSheet.create({
   chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, backgroundColor: '#f3f4f6', justifyContent: 'center', alignItems: 'center' },
   chipTxt: { fontSize: 13, fontFamily: 'PlusJakartaSans_500Medium', color: '#374151', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  colorBtnWrap: { alignItems: 'center', gap: 5, width: (width - 40 - 84) / 7 },
+  colorBtnWrap: { alignItems: 'center', gap: 5, flexBasis: '14.28%' },
   colorCircle: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   colorCircleActive: { borderWidth: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 },
   colorLabel: { fontSize: 9, fontFamily: 'PlusJakartaSans_400Regular', color: '#6b7280', textAlign: 'center' },

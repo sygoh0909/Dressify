@@ -3,10 +3,10 @@
 
 const ENV = {
   // Local development (your machine's IP)
-  // API_URL: '',
+  // API_URL: 'http://192.168.68.111:8000',
 
   // Ngrok (uncomment and replace when sharing with others)
-  API_URL: '',
+  API_URL: 'https://8997-175-145-139-171.ngrok-free.app',
 };
 
 export default ENV;
