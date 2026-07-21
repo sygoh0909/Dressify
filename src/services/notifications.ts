@@ -24,7 +24,6 @@ if (!isExpoGo) {
 }
 
 export async function requestPermissions(): Promise<boolean> {
-  if (isExpoGo) return false;
   const { status: existing } = await Notifications.getPermissionsAsync();
   if (existing === 'granted') return true;
   const { status } = await Notifications.requestPermissionsAsync();
