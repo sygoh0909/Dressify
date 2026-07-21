@@ -140,7 +140,7 @@ dressify-app/
     │   └── AuthContext.tsx           # React context wrapping Supabase auth
     │
     ├── services/
-    │   ├── supabase.ts               # Supabase client (URL, anon key, AsyncStorage session)
+    │   ├── supabase.ts               # Supabase client (URL, anon key; AsyncStorage on native, localStorage on web)
     │   ├── env.ts                    # Backend URL config (toggle between local IP and ngrok)
     │   ├── api.ts                    # All HTTP calls to the Python backend + Supabase storage
     │   ├── storage.ts                # AsyncStorage helpers for onboarding flags + wardrobe cache
@@ -259,7 +259,7 @@ Three stat cards show wardrobe item count, saved outfit count, and favourite cou
 - **Notifications** — toggle switch enables local outfit reminders; when enabled, a time picker modal lets users set their preferred reminder time (hour + minute in 5-min increments); reminders are scheduled via `expo-notifications` for each planned calendar day at the chosen time; settings persist in AsyncStorage
 
 **Account section:**
-- **Edit Profile** — modal with display name, email, and password change (requires current password verification); changes are saved to both Supabase Auth metadata and the `user_profiles` table
+- **Edit Profile** — modal with display name, email, and password change (requires current password verification); changes are saved to both Supabase Auth metadata and the `user_profiles` table; any DB write error is surfaced inline in the modal rather than silently discarded
 - **Privacy & Terms** — shows a "coming soon" alert (placeholder for future privacy policy and T&Cs)
 
 **Support section:**
@@ -298,7 +298,7 @@ All communication with the Python backend and Supabase.
 | `scheduleOutfit` | POST | `/calendar/schedule` | Save a calendar outfit plan to Supabase (max 2 per day enforced server-side) |
 | `getCalendarEvents` | GET | `/calendar` | Fetch all calendar plans for the user |
 | `deleteCalendarEvent` | DELETE | `/calendar/:id` | Remove a calendar plan |
-| `uploadClothingImage` | — | Supabase Storage | Reads a local file URI, encodes to base64, uploads to `wardrobe-images` bucket |
+| `uploadClothingImage` | — | Supabase Storage | Uploads an image to the `wardrobe-images` bucket — handles `data:` URIs (base64), `blob:`/`http` URIs on web (fetched directly as a Blob), and `file://` URIs on native (read via `expo-file-system`) |
 | `uploadCompositeImage` | — | Supabase Storage | Uploads a base64 composite image to `wardrobe-images/outfits/` |
 
 All requests include `x-user-id` and `Authorization: Bearer <token>` headers derived from the active Supabase session.
@@ -307,8 +307,9 @@ All requests include `x-user-id` and `Authorization: Bearer <token>` headers der
 
 Initialises the Supabase JS client with:
 - Project URL and anon key
-- `AsyncStorage` as the session storage driver (keeps users logged in across app restarts)
+- `AsyncStorage` as the session storage driver on native (keeps users logged in across app restarts); falls back to `localStorage` on web (`AsyncStorage` is native-only and does not work in a browser)
 - `autoRefreshToken: true`, `persistSession: true`
+- `detectSessionInUrl: true` on web so OAuth and password recovery redirect tokens are parsed from the URL automatically
 
 ### `src/services/storage.ts`
 

@@ -128,39 +128,47 @@ export async function uploadClothingImage(imageUri: string): Promise<string> {
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData.session?.user?.id ?? 'anonymous';
 
-  let base64 = '';
   let mime = 'image/jpeg';
   let ext = 'jpg';
+  let uploadBody: Uint8Array | Blob;
 
   if (imageUri.startsWith('data:')) {
-    // data URI from bg removal — extract base64 directly
     const [header, b64] = imageUri.split(',');
-    base64 = b64;
     const mimeMatch = header.match(/data:([^;]+)/);
     if (mimeMatch) {
       mime = mimeMatch[1];
       ext = mime === 'image/png' ? 'png' : 'jpg';
     }
+    const byteChars = atob(b64);
+    const byteArr = new Uint8Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+    uploadBody = byteArr;
+  } else if (imageUri.startsWith('blob:') || imageUri.startsWith('http')) {
+    // Web: blob/object URL from ImagePicker — fetch directly, no FileSystem needed
+    const resp = await fetch(imageUri);
+    const blob = await resp.blob();
+    mime = blob.type || 'image/jpeg';
+    ext = mime === 'image/png' ? 'png' : 'jpg';
+    uploadBody = blob;
   } else {
-    // Read file as base64 via expo-file-system (works for file:// URIs on Android/iOS)
-    base64 = await FileSystem.readAsStringAsync(imageUri, {
+    // Native: file:// URI — read via expo-file-system
+    const b64 = await FileSystem.readAsStringAsync(imageUri, {
       encoding: 'base64' as any,
     });
     const uriExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
     ext = uriExt === 'png' ? 'png' : uriExt === 'heic' || uriExt === 'heif' ? 'heic' : 'jpg';
     mime = ext === 'png' ? 'image/png' : ext === 'heic' ? 'image/heic' : 'image/jpeg';
+    const byteChars = atob(b64);
+    const byteArr = new Uint8Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+    uploadBody = byteArr;
   }
 
   const path = `${userId}/${Date.now()}.${ext}`;
 
-  // Decode base64 to Uint8Array for Supabase upload
-  const byteChars = atob(base64);
-  const byteArr = new Uint8Array(byteChars.length);
-  for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
-
   const { error } = await supabase.storage
     .from('wardrobe-images')
-    .upload(path, byteArr, { contentType: mime, upsert: false });
+    .upload(path, uploadBody, { contentType: mime, upsert: false });
 
   if (error) throw new Error(`Image upload failed: ${error.message}`);
 
